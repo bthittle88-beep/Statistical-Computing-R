@@ -6,7 +6,7 @@ STA 478  Northern Arizona University Fall 2026
 
 How well can measurements of a batted ball and the dimensions of a ballpark predict whether the ball clears the fence?
 
-[Read the final report](final-project/Essay/Final-Essay.pdf) Â· [View the proposal](final-project/Proposal/Proposal2.pdf)
+[Read the final report](final-project/Essay/Final-Essay.pdf)  [View the proposal](final-project/Proposal/Proposal2.pdf)
 
 | Stage | Work |
 | --- | --- |
