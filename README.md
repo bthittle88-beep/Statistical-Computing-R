@@ -1,6 +1,6 @@
 # Statistical Computing in R
 
-STA 478 Â· Northern Arizona University Â· Fall 2026
+STA 478  Northern Arizona University Fall 2026
 
 ## Predicting home runs
 
