@@ -1,0 +1,137 @@
+---
+title: "Assignment 3"
+author: "Beau Hittle"
+date: "2026-09-14"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(knitr)
+```
+Link: https://claude.ai/share/b0156309-a9d5-4b8f-bedf-064942e5a242
+
+Exercise 1 — Metropolis MCMC Function
+Produce a Markov-Chain Monte Carlo function for one-dimensional sampling based on the Metropolis
+Algorithm. The function should take as arguments the target density function (PDF), a proposal function,
+a starting point, and the number of steps to evaluate. The output should be a vector with length equal to
+the number of steps.
+A) Before writing any code, use your Socratic AI Tutor to explain the mathematical idea behind the
+Metropolis MCMC algorithm.
+  
+  So this whole algorith has a a starting point on a bell curve f(x) graph lets say and we get proped a new point and we compute it in a ratio of a = min(1, f(proposed)/f(current)).  then to determine if we accept from that point we Draw U Uniform(0,1) accept it if that value is less than our ratio if not we stay at our current point we repeat this many times and over time the sampling will create the shape of the f(x) graph. There is a reason for this and it's because you can't just keep going up in the graph you have to be able to go the small places on this bell curve graph. This happens by using the inequality with the ratio because if the proposed value is greater than than the current than it will always go they but if the propsed is lower than the current than there is percentage chance it will be a accepted value and a chance it won't be
+
+B) Design the algorithm. Do not write any code, instead provide a psuedo-code like result. Provide
+
+Inputs: target function, perturbation function, sample size, starting point
+Propasal mechanism:symmetric perturbation (rnorm)
+Accept/reject rule:  a = min(1, f(proposed)/f(current)), compare to u ~ Uniform(0,1)
+Before loop: need to initialize the vector for storage
+Other components: we will need a loop to do for the number of samples for this probably a for loop since it's a set number of samples
+Inside the For loop:
+We have generate a potential candidate 
+Then we compute a
+Then after that compute a random number to then compare to alpha
+then if that passes the comparison it is recorded and the current point then moves if not it just stays in the same spot
+Output: full sequence of visited values (length = sample size), including repeats from rejections
+some ideas on how you will generate new steps (i.e. proposal or perturbation function)
+
+C) Implement the Metropolis MCMC using R. Function should be general and accept any target function,
+perturbation function and sample size. Limit to one-dimensional sampling.
+```{r}
+my_perturb <- function(x) rnorm(1, mean = x, sd = 1)
+
+metropolis <- function(target, perturb, n, start) {
+  current = start
+  results <- numeric(n)
+  results[1] <- start
+  
+  for(i in 2:n)
+  {
+    potential <- perturb(current)
+    ratio <- min(1,target(potential)/ target(current))
+    U <- runif(1, min = 0, max =1)
+    if(U <= ratio)
+    {
+      results[i] <- potential
+      current <- potential
+    }
+    else{
+      results[i] <- current
+    }
+  }
+  
+  return(results)
+}
+```
+
+D) Test your function. Show output displaying that your Metropolis MCMC function is working as
+intended
+```{r}
+my_target <- function(x)dnorm(x, mean = 0, sd= 1)
+result <-metropolis(my_target,my_perturb, 10000, 2)
+
+```
+
+```{r}
+Metropolis_df <- tibble(points = result)
+ggplot(data= Metropolis_df, aes(x = points)) +
+         geom_histogram(aes(y = after_stat(density))) +
+         stat_function(fun = dnorm, args = list(mean = 0, sd = 1))
+         
+```
+So there is a couple of things I noticed with the results and that is the model did a good job at filling out the downhill close to 0 samples but lacked at the uphill samples at certain points. Showing there is potential for improvement in the function. I have also noticed that there is some potential pull away from the -1 to 1 range because of the starting value perhaps.
+
+Exercise 2
+Prepare a function that can accept multiple MCMC chains and produce Gelman diagnostics. The function
+should produce a tabular output of the within-chain variance (W), between-chain variance (B), weighted
+variance estimate (sigma_squared 2), the Gelman ratio ( R), and the effective sample size (neff ).
+
+A)Explore the concept of Gelman Diagnostics for chain convergence.
+W is within chain variance B is between chain variance, sigma squared, is the wieght between W and B and it is important because they messure how varied the steps are in there own chain and also the variance between each chain. n_eff effective (information-equivalent) sample size, accounting for autocorrelation within chains
+
+B) Implement the Gelman Diagnostic function in R.
+Input: chains_matrix (already built, m columns, n rows)
+Compute chain_means = apply(..., mean)
+Compute grand_mean = mean(chain_means)
+Compute W = apply(..., var) → mean
+Compute B using chain_means, grand_mean, n, m
+Compute Sigma squared from W, B, n
+Compute R from Sigma squared, W
+Compute n_eff from m, n, Sigma squared, B
+Output: table of W, B, Sigma squared,R, n_eff
+C) Demonstrate your Gelman Diagnostic function is working as intended by outputting a clear and easy
+to read table based on 5 or more chains generated using your MCMC function.
+
+```{r}
+my_new_perturb <- function(x) rnorm(1, mean = x, sd = 1)
+chain1 <-metropolis(my_target,my_new_perturb, 10000, 2)
+chain2 <-metropolis(my_target,my_new_perturb, 10000, 1)
+chain3 <-metropolis(my_target,my_new_perturb, 10000, 0)
+chain4 <-metropolis(my_target,my_new_perturb, 10000, -1)
+chain5 <-metropolis(my_target,my_new_perturb, 10000, 3)
+chains <- cbind(chain1,chain2,chain3,chain4,chain5)
+Gelman <- function(chains_matrix){
+  n <- nrow(chains_matrix)
+  m <- ncol(chains_matrix)
+  
+  chain_means <- apply(chains_matrix, 2, mean)
+  grand_mean <- mean(chain_means)
+  
+  W = mean(apply(chains_matrix, 2, var))
+  B = n/(m-1) * sum((chain_means - grand_mean)^2)
+  WEV = (n-1)/n * W + (1/n) * B
+  R = sqrt(WEV/ W)
+  n_eff = m*n * WEV/B
+  return(data.frame(W= W,B = B, WEV = WEV,R = R, n_eff =n_eff))
+}
+```
+
+
+```{r}
+kable(Gelman(chains_matrix = chains))
+```
+So based on the table we can confirm that the R is close enough to 1 to say that the chains converge to the same distribution. Even though B is pretty large here since WEV weighs B less than it weighs A it is good enough to get the needed R. The N_eff tells that there is on average 1 in 9 steps that is independent in the model

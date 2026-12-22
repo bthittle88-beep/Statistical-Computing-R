@@ -1,0 +1,182 @@
+---
+title: "HR Predictor Final Project Proposal STA-478"
+author: "Beau Hittle"
+output: pdf_document
+date: "November 20, 2026"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(tidyverse)
+library(tinytex)
+```
+
+# Introduction
+
+This project uses three datasets: a park dimensions dataset, a training dataset, and a testing dataset. Together, these datasets will be used to predict whether a batted ball results in a home run. The data includes both relatively constant variables, such as ballpark dimensions, and variables that change with each play, such as launch angle, exit velocity, and pitch velocity.
+
+I chose this topic because my dream job is to work in sports analytics, and anything involving baseball statistics genuinely excites me. I got the idea to look for a project like this from a website called MLB Baseball Savant, which provides a large amount of MLB statistical data through its Statcast system. One feature that caught my attention was its expected batting average (xBA), which estimates the likelihood that a batted ball will become a hit based on factors such as exit velocity and launch angle. I thought it would be interesting to take a similar approach and investigate how different variables, including ballpark dimensions, can be used to predict whether a batted ball becomes a home run.
+
+# Data Cleaning
+
+One issue I noticed while exploring the training dataset is that some observations are missing launch speed or launch angle. This is likely because the batter did not swing at the pitch, meaning there was no batted ball to record those measurements. Since these variables are important for understanding what makes a batted ball become a home run, I will need to determine how to handle these missing values before modeling.
+
+I will also need to make sure that the park dimensions dataset is properly matched with the training and testing datasets. This will be important because ballpark dimensions are one of the main variables I want to investigate. Other cleaning steps may include checking variable types, identifying missing values, and making sure categorical variables are formatted correctly.
+
+# Proposed Analysis
+
+For this project, I plan to use logistic regression and decision trees to analyze and predict whether a batted ball results in a home run. Since the response variable is binary, with outcomes of 0 or 1, both methods are appropriate for this type of classification problem.
+
+For the inferential portion of the project, I plan to use logistic regression to examine the relationships between variables such as exit velocity, launch angle, pitch velocity, and ballpark dimensions with the probability of hitting a home run. I want to identify which variables have statistically significant relationships with the outcome and better understand how they influence home run probability.
+
+For the predictive portion, I plan to use a decision tree to predict whether a batted ball will result in a home run. This method will allow me to identify patterns and combinations of variables that are associated 
+\newpage
+
+# Data Exploration and Visualizations
+
+```{r load-data}
+# Load the datasets
+train <- read_csv("../Data/train.csv")
+test <- read_csv("../Data/test.csv")
+parks <- read_csv("../Data/park_dimensions.csv")
+
+# Check dataset columns
+print(names(train))
+```
+
+## Dataset Overview
+
+```{r dataset-overview}
+data_overview <- tibble(
+  Dataset = c("Training", "Testing", "Park Dimensions"),
+  `Observations/Rows` = c(
+    nrow(train),
+    nrow(test),
+    nrow(parks)
+  ),
+  `Variables/Columns` = c(
+    ncol(train),
+    ncol(test),
+    ncol(parks)
+  )
+)
+
+knitr::kable(
+  data_overview,
+  caption = "Overview of the Three Datasets"
+)
+```
+
+## Variable Summary
+
+```{r variable-summary}
+variable_summary <- tibble(
+  Variable = names(train),
+  Type = map_chr(train, ~ paste(class(.x), collapse = ", ")),
+  Missing = map_int(train, ~ sum(is.na(.x)))
+)
+
+knitr::kable(
+  variable_summary,
+  caption = "Training Dataset Variable Summary"
+)
+```
+
+## Home Run Distribution
+
+```{r home-run-distribution, fig.cap="Figure 1: Distribution of Home Runs and Non-Home Runs in the Training Dataset."}
+
+home_run_counts <- train %>%
+  count(is_home_run) %>%
+  mutate(
+    Outcome = ifelse(
+      is_home_run == 1,
+      "Home Run",
+      "Not Home Run"
+    )
+  )
+
+ggplot(home_run_counts,
+       aes(x = Outcome, y = n)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Home Runs vs. Non-Home Runs",
+    x = "Batted Ball Outcome",
+    y = "Number of Observations"
+  ) +
+  theme_minimal()
+```
+
+This graph shows the distribution of home runs compared to batted balls that did not result in a home run. It provides an overview of the response variable and helps show whether the dataset contains an imbalance between the two outcomes.
+
+## Launch Angle vs. Exit Velocity
+
+```{r launch-angle-exit-velocity, fig.cap="Figure 2: Relationship Between Exit Velocity, Launch Angle, and Home Run Outcomes."}
+
+launch_data <- train %>%
+  filter(
+    !is.na(launch_speed),
+    !is.na(launch_angle)
+  )
+
+ggplot(launch_data,
+       aes(
+         x = launch_speed,
+         y = launch_angle,
+         color = factor(is_home_run)
+       )) +
+  geom_point(alpha = 0.4) +
+  labs(
+    title = "Launch Angle vs. Exit Velocity",
+    x = "Exit Velocity (mph)",
+    y = "Launch Angle (degrees)",
+    color = "Home Run"
+  ) +
+  scale_color_discrete(
+    labels = c("No", "Yes")
+  ) +
+  theme_minimal()
+```
+
+The plot shows that home runs tend to occur when exit velocity is toward the higher end of the observed range. Launch angle appears to have more of a middle ground, where balls hit at moderate angles are more likely to become home runs than balls hit too low or too high. This suggests that both exit velocity and launch angle play important roles in determining whether a batted ball results in a home run.
+
+
+## Missing Values
+
+```{r missing-values}
+missing_summary <- tibble(
+  Variable = names(train),
+  Missing = map_int(train, ~ sum(is.na(.x))),
+  Percent_Missing = round(
+    map_dbl(train, ~ mean(is.na(.x))) * 100,
+    2
+  )
+)
+
+knitr::kable(
+  missing_summary,
+  caption = "Missing Values in the Training Dataset"
+)
+```
+
+\newpage
+with home runs. I am particularly interested in seeing how the model uses exit velocity, launch angle, and ballpark dimensions to make its predictions.
+
+I will use cross-validation to evaluate the predictive performance of the models and compare their results. I also want to investigate whether including ballpark dimensions improves the ability to predict home runs compared to using only batted-ball and pitch-related variables.
+
+# Goals
+
+**Analysis Goals:** Identify which variables have the strongest relationships with hitting a home run, especially exit velocity, launch angle, and ballpark dimensions.
+
+**Project Results:** Build and evaluate predictive models that can estimate the probability of a batted ball becoming a home run. I also want to determine whether including ballpark dimensions improves prediction accuracy.
+
+**Personal Goals:** Improve my understanding of statistical modeling and machine learning while applying these techniques to a topic I am genuinely interested in. Since I hope to pursue a career in sports analytics, I want this project to give me more experience working with baseball data and communicating statistical results.
+
+# References
+
+Kaggle Baseball Dataset: https://www.kaggle.com/datasets/jcraggy/baseball

@@ -1,0 +1,140 @@
+---
+title: "Assignment 2"
+author: "Beau Hittle"
+date: "2026-09-04"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+```
+Claude Chat: https://claude.ai/share/3d4d0457-b0bd-42a9-b552-c78101abd70d
+
+Exercise 1 — Inverse-CDF Random Sampling
+Produce a function that is able to generate random samples given an inverse-CDF. The function should
+take as arguments the inverse-CDF function and sample size. The output should be a vector with length
+equal to the desired sample size.
+
+
+A) Before writing any code, use your Socratic AI Tutor to exlpain the mathematical idea behind the
+inverse-CDF method.
+
+A inverse CDF is a way to find the random variable values by using uniform ditribution from 0,1. The Uniform distribution is a single draw U from the ditribution and itself is the probability that you plug into inverse F. 
+
+B) Design the algorithm. How to use a function as input? How to ensure you get the desired sample
+size. Do not write any code, instead provide a psuedo-code like result.
+
+step one input is Inverse CDF and n step two is generate n number of uniform values step three is plug in those n number of uniform distributions to the inverse cdf function to get damples of x then for step 4 get a vector of Samples of x
+C) Implement the function using R. Function should be general and accept any inverse CDF and sample
+size.
+```{r}
+my_function <- function(inv_cdf, n){
+    
+  Uvalues <- runif(n)
+
+  
+  Samples <- inv_cdf(Uvalues)
+  
+  Samples
+}
+  
+```
+
+D) Test your function. Show output displaying that your inverse-CDF function is working as intended.
+```{r}
+results <- my_function(qexp,1000)
+summary(results)
+hist(results)
+```
+This matches what I originally perdicted where values are mostly concentrated from 0 to 1 but can go beyond 1. Some other things I noticed are the mean is larger than the median meaning that other values are pulling on the mean to make it greater and further away from the median.
+
+Exercise 2 — Accept/Reject Sampling
+Produce a function for generating random samples using the Accept/Reject method using closed domain
+distributions. The function should take as arguments the PDF of the target distribution, the domain of
+the distribution, and a desired sample size. The output should be a vector with length equal to sample
+size.
+
+A) Before writing any code, use your Socratic AI Tutor to exlpain the mathematical idea behind the
+Accept-Reject method.
+
+The whole mathmatical idea behind Accept Reject is a contrast of Inverse CDF. It is a method where on a graph a box forms around the curve and uses that box to "throw darts" are pick numbers and Accept them if they are under the f(x) curve or reject if they are not. Because of this the distribution of the density will follow the shape of the curve.You also need a closed domain otherwise you wouldn't be able to draw a finite box around it so you would guess every value on the x plain which would lower the effectiveness
+B) Design the algorithm. One important difference for this function is estimating the maximum height
+to bound the region. What are some ways you can estimate the maximum without using calculus?
+The core concept here is the “envelope” or region in which the target density is bounded.
+
+ For inputs pdf, domain = c(a,b), n = sample size, For getting max hieght you have to run runif  multiple times and pick the largest value under f(x) using runif across the domain, applying pdf, then max(), Keeping the domain closed because you wouldn't be able to draw a finite box around it otherwise. Then we would use a while loop so we would stop after reaching the wanted number of accepted values. The condition for a random point working as aaccepted value will be y <= f(x).
+
+C) Implement the function using R. Function should accept a closed-domain distribution PDF, the
+domain bounds, and sample size.
+```{r}
+MY_AorR <- function(pdf,domain,n)
+{
+  a <- domain[1]
+  b <- domain[2]
+  
+  Random_Samples <- runif(1000, min = a, max = b)
+  test_sample <- pdf(Random_Samples)
+  max_height = max(test_sample)
+  
+  accepted_samples <- c(NULL)
+  accepted_count = 0
+  
+  while (accepted_count < n) {
+    x_canadidate <- runif(1, min = a, max = b)
+    y_canadidate <- runif(1, min = 0, max = max_height)
+    
+    if(y_canadidate <= pdf(x_canadidate)){
+      accepted_samples <- c(accepted_samples,x_canadidate)
+      accepted_count <- accepted_count + 1
+    }
+    
+  
+  }
+  accepted_samples
+  
+}
+```
+
+D) Test your function. Show output displaying that your Accept/Reject function is working as intended
+```{r}
+my_beta_pdf <- function(x) {
+  dbeta(x, shape1 = 2, shape2 = 2)
+}
+results <- MY_AorR(my_beta_pdf, c(0,1), 1000)
+summary(results)
+hist(results)
+```
+Overall Summary
+I learned how to set up the different levels of code needed to do the accept and reject method of randomization. The AI for this part felt like it was taking me down rabit holes a lot so it made this process pretty long but I feel like I have a good grasp on how this code works.
+
+Exercise 3 — Comparing the Methods
+Using the same target density function of X ~ Beta(2, 5), compare the inverse-CDF and Accept/Reject
+functions.
+A) Explain the fundamental difference between inverse-CDF and Accept/Reject sampling.
+
+Inverse CDF is derived via calculas and then Accept_Reject is just function evaluation. 
+B) What are advantages and disadvantages of each methods?
+
+There complexities help give them advantages for different situations. If the curve is simple and easy to derive than Inverse CDF is most effective because it will rattle out accepted values without having to reject any like Accept-Reject would so making it more time effective. When it comes to complex curves Accept-Reject is definitly the better option to put a box around the curve using the Accept-Reject method and figure out what's over or under the curve.Where as the Inverse CDF would take a lot of work trying to derive a difficult curve.
+C) Use your function to generate n= 1000 samples from each method. Compare the output.
+```{r}
+my_beta_cdf <- function(x) {
+  qbeta(x, shape1 = 2, shape2 = 5)
+}
+results_cdf <- my_function(my_beta_cdf ,1000)
+
+my_beta_pdf <- function(x) {
+  dbeta(x, shape1 = 2, shape2 = 5)
+}
+results_pdf <- MY_AorR(my_beta_pdf, c(0,1), 1000)
+
+summary(results_cdf)
+summary(results_pdf)
+
+hist(results_cdf)
+hist(results_pdf)
+```
+Both the mean and median differ from one another about the same difference where the mean is a little higher. The Histograms look similar but the cdf is steeper after the highest part of the graph than the pdf. The skew in both histograms definitly match up with Beta(2,5) distribution.

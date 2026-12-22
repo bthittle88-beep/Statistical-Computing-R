@@ -1,0 +1,267 @@
+---
+title: "Assignment 4"
+author: "Beau Hittle"
+date: "2026-09-20"
+output:
+  pdf_document: default
+  html_document: default
+---
+Link: https://claude.ai/share/813b3969-4c81-4f23-ae9e-5f9c6cbc3710
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(coda)
+```
+Exercise 1
+a
+Generate 10000 samples using the inverse CDF method. The inverse-CDF function can be set to be
+qbeta().
+```{r}
+#Inverse CDF
+u <- runif(10000)
+inv_CDF_results <- qbeta(u, 12, 8)
+summary(inv_CDF_results)
+var(inv_CDF_results)
+quantile(inv_CDF_results, probs = c(0.05, 0.10, 0.90, 0.95))
+```
+
+
+b
+Generate 10000 samples using the Accept/Reject method.
+
+```{r}
+
+#Accept Reject
+MY_AorR <- function(pdf,domain,n)
+{
+  a <- domain[1]
+  b <- domain[2]
+  
+  max_height <- dbeta(11/18, 12, 8)
+  
+  accepted_samples <- c(NULL)
+  accepted_count = 0
+  
+  while (accepted_count < n) {
+    x_canadidate <- runif(1, min = a, max = b)
+    y_canadidate <- runif(1, min = 0, max = max_height)
+    
+    if(y_canadidate <= pdf(x_canadidate)){
+      accepted_samples <- c(accepted_samples,x_canadidate)
+      accepted_count <- accepted_count + 1
+    }
+    
+  
+  }
+  accepted_samples
+  
+}
+ AorR_Results <-MY_AorR(pdf = function(x) dbeta(x, 12, 8), domain = c(0,1), n = 10000)
+
+summary(AorR_Results)
+var(AorR_Results)
+
+quantile(AorR_Results, probs = c(0.05, 0.10, 0.90, 0.95))
+```
+
+c
+Generate 20000 steps using your MCMC function, using the final 10000 steps as your numerical draw.
+Discuss your choice of proposal functions.
+```{r}
+#MCMC function
+
+value <-sqrt((12*8)/((12+8)^2*(12+8+1)))
+my_perturb <- function(x) rnorm(1, mean = x, sd = value)
+
+metropolis <- function(target, perturb, n, start) {
+  current = start
+  results <- numeric(n)
+  results[1] <- start
+  
+  for(i in 2:n)
+  {
+    potential <- perturb(current)
+    ratio <- min(1,target(potential)/ target(current))
+    U <- runif(1, min = 0, max =1)
+    if(U <= ratio)
+    {
+      results[i] <- potential
+      current <- potential
+    }
+    else{
+      results[i] <- current
+    }
+  }
+  
+  return(results)
+}
+
+MCMC_results <- metropolis(target = function(x) dbeta(x, 12, 8), perturb = my_perturb, n = 20000, start = 0.5)
+last_10000_MCMC <- MCMC_results[10000:20000]
+summary(last_10000_MCMC)
+
+var(last_10000_MCMC)
+
+quantile(last_10000_MCMC, probs = c(0.05, 0.10, 0.90, 0.95))
+```
+I used Normal distribution because that's what we used in previous MCMC but now thinking about it if we used any other form it wouldn't make it so we had a starting point a nudge it from spot to spot and it would be hard to have a current and prposed state , I did that because it would be off of the mean as it's starting point making it so the function has to move up and down. then we don't need bound because we have a iequality to check if the point is possible using the ratio
+ 
+d
+Draw 10000 samples using the R function rbeta().
+```{r}
+# Direct Rbeta
+rbeta_samples <- rbeta(10000, 12, 8)
+summary(rbeta_samples)
+var(rbeta_samples)
+quantile(rbeta_samples, probs = c(0.05, 0.10, 0.90, 0.95))
+```
+
+e
+Summarize the estimated statistics from each method against the known statistics for the Beta(12, 8)
+distribution.
+```{r}
+# Comparison table
+qbeta(c(0.05, 0.10, 0.5, 0.90, 0.95), 12, 8)
+
+theoretical <- c(Mean = 12/20, Variance = (12*8)/((12+8)^2*(12+8+1)), Median = 0.6033970, `5%` = 0.4180645, `10%` = 0.4586791, `90%` = 0.7367272, `95%` = 0.7702791)
+
+rbeta_row <- c(Mean = 0.6013, Variance = 0.01152357, Median = 0.6044, `5%` = 0.4153560 , `10%` = 0.4582504 , `90%` = 0.7376000 , `95%` = 0.7712056 )
+
+MCMC_row <- c(Mean = 0.6003,Variance = 0.01162031,Median = 0.6014,`5%` = 0.4181581,`10%` = 0.4578683,`90%` = 0.7391453,`95%` = 0.7724192)
+
+AorR_row <- c(Mean = 0.5984,Variance = 0.01167513,Median = 0.6026,`5%` = 0.4122475,`10%` = 0.4552616,`90%` = 0.7358122,`95%` = 0.7721456)
+
+Inverse_CDF_row <- c(Mean = 0.5994,Variance = 0.01143846,Median = 0.6024,`5%` = 0.4163577,`10%` = 0.4576095,`90%` = 0.7355481,`95%` = 0.7719928)
+
+comparison_table <- rbind(Theoretical = theoretical, RBeta = rbeta_row, MCMC = MCMC_row,AorR = AorR_row,Inverse_CDF = Inverse_CDF_row)
+
+comparison_table
+
+
+
+
+
+```
+Based off the comparison table it seems as though Inverse is best for being close to mean variance and median combined. When it comes to the percentiles though it seems as though Rbeta is the best all around with it being very close the higher the percentile.
+
+Exercise 2 
+a
+Ensure sd <- 1 for the target density. Produce 5 chains each of 10000 (i.e. 1e4) steps.
+
+```{r}
+# Initialize values
+mu <- c(-3, 0, 3)
+sd <- 1
+f <- function(x) 0.25*dnorm(x, mu[1], sd) + 0.5*dnorm(x, mu[2], sd) + 0.25*dnorm(x, mu[3], sd)
+    
+    
+my_kick <- function(x) x + rnorm(1, mean = 0, sd = 0.5)
+#run lapply to create 5 chains 
+chains <- lapply(1:5, function(i) {
+    
+    
+    start1 <- runif(1, -10, 10)
+    chain1 <- metropolis(target = f, perturb = my_kick, n = 10000, start = start1)
+    
+})
+
+sapply(chains, summary)
+```
+
+b
+Compare a chain to the target density graphically.
+```{r}
+# Density histogram
+hist(chains[[1]], freq = FALSE, breaks = 50, main = "Chain 1 vs Target Density")
+curve(f(x), add = TRUE, col = "red", lwd = 2) 
+
+#Trace plot
+plot(chains[[1]], type = "l", main = "Trace Plot - Chain 1", xlab = "Iteration", ylab = "Value")
+```
+
+c
+Evaluate and comment on Gelman diagnostics.
+```{r}
+#Create mcmc chains and run gelmans diagnostic
+mcmc_chains <- lapply(chains, mcmc) 
+
+mcmc_list <- mcmc.list(mcmc_chains)
+gelman.diag(mcmc_list)
+```
+
+d
+Set sd <- 0.5 and repeat steps a. through c..
+```{r}
+# MCMC function
+sd <- 0.5
+f <- function(x) 0.25*dnorm(x, mu[1], sd) + 0.5*dnorm(x, mu[2], sd) + 0.25*dnorm(x, mu[3], sd)
+
+chains_d <- lapply(1:5, function(i) {
+  start1 <- runif(1, -10, 10)
+  metropolis(target = f, perturb = my_kick, n = 10000, start = start1)
+})
+
+# trace plot
+plot(chains_d[[1]], type = "l", main = "Trace Plot - sd=0.5")
+
+# density overlay
+hist(chains_d[[1]], freq = FALSE, breaks = 50, main = "Chain vs Target (sd=0.5)")
+curve(f(x), add = TRUE, col = "red", lwd = 2)
+
+# Gelman diagnostic
+mcmc_chains_d <- lapply(chains_d, mcmc)
+gelman.diag(mcmc.list(mcmc_chains_d))
+```
+Everything gets dramatically worse.There is more flatness in the trace plot.The R has passed the acceptable threshold of convergence
+e
+Set sd <- 0.25 and repeat steps a. through c..
+```{r}
+# MCMC function
+sd <- 0.25
+f <- function(x) 0.25*dnorm(x, mu[1], sd) + 0.5*dnorm(x, mu[2], sd) + 0.25*dnorm(x, mu[3], sd)
+
+chains_d <- lapply(1:5, function(i) {
+  start1 <- runif(1, -10, 10)
+  metropolis(target = f, perturb = my_kick, n = 10000, start = start1)
+})
+
+# trace plot
+plot(chains_d[[1]], type = "l", main = "Trace Plot - sd=0.25")
+
+# density overlay
+hist(chains_d[[1]], freq = FALSE, breaks = 50, main = "Chain vs Target (sd=0.25)")
+curve(f(x), add = TRUE, col = "red", lwd = 2)
+
+# Gelman diagnostic
+mcmc_chains_d <- lapply(chains_d, mcmc)
+gelman.diag(mcmc.list(mcmc_chains_d))
+```
+Now it's not even usable as the R is off the charts and there is no three humps anymore there is only one
+
+f
+Discuss a comparison of MCMC sampling using the three different target density functions. What is going
+wrong? How are things effected by the proposal function? Comment on the importance of the proposal
+function when using the Metropolis algorithm. What updates would be required to improve the MCMC
+sampling?
+
+As target sd shrank, the valleys between humps got deeper. A kick has to land in a low-density valley to cross and the deeper the valley, the more likely that in-between step gets rejected.R went from 1.03–1.08 (sd=1, good) to 1.15 (sd=0.5, borderline/failing) to 3.83 (sd=0.25, badly failing), and your histograms/trace plots showed progressively worse stuck at one hump behavior, with sd=0.25 showing a chain that visited only one of three humps entirely.The proposal's fixed sigma=0.5 was never adapted to the target's changing shape. This shows the Metropolis algorithm's performance depends critically on matching proposal scale and the depth of valleys separating them.When it comes to fixing it I think making the function have a adaptive theta would make it so the sd didn't havesuch a dramatic driving factor.
+
+Exercise 3
+Consider simulating the random variable Z = X +Y , which is the sum of two independent random variables
+X and Y . The distribution for Z is unknown, but it is given that
+X ~N (mean = 10, sigma^2 = 4) and Y ~ Exp(lamda = 0.2)
+Using the concepts for simulation taught in-class, provide a simulation that estimates the mean, variance,
+5th percentile, and 95th percentile of the random variable Z. Base your final answer on 1e5 iterations.
+Hint: You can use rnorm() and rexp() to draw random samples for X and Y
+```{r}
+n <- 1e5
+X <- rnorm(n, mean = 10, sd = 2)
+Y <- rexp(n, rate = 0.2)
+Z <- X + Y
+
+
+summary(Z)
+var(Z)
+quantile(Z, probs = c(0.05, 0.10, 0.90, 0.95))
+```
+This goes to show that you don't need a high complex model to run a good simulation you can keep it simple.

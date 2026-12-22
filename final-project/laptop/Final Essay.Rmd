@@ -1,0 +1,3149 @@
+---
+title: "Final Essay"
+output:
+  pdf_document: default
+  html_document: default
+date: "2026-12-05"
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  out.width = "85%",
+  fig.pos = "H",
+  fig.height = 5,
+  fig.width = 7,
+  results = "asis"
+)
+
+library(tidyverse)
+library(pROC)
+library(glmnet)
+library(ranger)
+
+project_data <- readRDS("project_data.rds")
+train_clean <- project_data$train_clean
+```
+
+```
+
+# Introduction
+ The goal of this project is to investigate how different live stats of a batted ball, pitch, batter, and ballpark relate to the probability of a home run in Major League Baseball. Home Runs are influenced by a multitude of variables some of them being exit velocity, launch angle, pitch characteristics, and ballpark dimensions.By examining these variables, this project aims to identify which chariteristics strongly associated with home runs and determine how accurately statistical and machine learning models can predict them.
+ The analysis uses baseball data containing information about individual batted-ball events, including launch speed, launch angle, pitch velocity, pitch type, batter and pitcher handedness, and ballpark dimensions.The primary outcome is a yes or no that a home-run is hit or not. In the report you will see that multiple modeling approaches are used, such as ogistic regression, penalized logistic regression (LASSO), random forests, and K-means clustering. These methods provide different perspectives on the data, allowing the project to examine both relationships between variables and the models predictive performance.
+ The overall objective of this project is to compare these approaches, evaluate thier strenghts and limitations, and determine which variables are the most useful in terms of identifying home runs.
+ 
+# Data Evaluation
+  The project uses three datasets: a training dataset, a testing dataset, and a ballpark dimensions dataset. The training dataset contains 46,244 batted-ball observations and includes the response variable, is_home_run, which identifies whether an event resulted in a home run. The testing dataset contains 65,779 observations but does not include the outcome variable. The ballpark dataset contains information about the dimensions and roof coverage of 30 Major League Baseball stadiums.
+  The datasets were merged so that the field statistics that have the ballpark dimensions were included with the individual batted ball observations. Important variables used in the analysis include launch speed, launch angle, pitch velocity, pitch type, batted-ball type, batter handedness, pitcher handedness, and ballpark dimensions. These variables were selected because they may help explain differences in the outcomes of batted-ball events.
+  An important data-quality issue was that there were missing observations for some of the crucial variables. In the original training dataset, 11,805 observations were missing launch speed and 11,785 were missing launch angle. A total of 3,212 observations were missing both measurements. Missing values were also examined across ballparks to determine whether the issue was concentrated in particular stadiums. The missingness appeared across all 30 parks, suggesting that it was not isolated to a small group of stadiums.
+  Because launch speed and launch angle are important predictors, removing every observation with a missing value would substantially reduce the amount of available data. The modeling process therefore used median imputation for these variables and included indicators identifying observations with missing measurements. The medians were calculated using the training data and then applied to the validation and testing data to maintain a consistent preprocessing approach. A separate complete-case analysis was also conducted to examine how model performance changed when observations with missing launch measurements were excluded.
+# Exploratory Data Analysis
+  Several Variables were examined to better understand there role in predicting home-runs outcomes. The analysis focused primarily on exit velocity, launch angle, pitch velocity, batted-ball type, and ballpark characteristics. 
+  ## Exit Velocity and Launch Angle
+  Exit velocity showed a noticeable relationship with home-run outcomes. The overall mean exit velocity was approximately 88.04 MPH, with a median of 90.9 MPH. However, home runs generally had much higher exit velocities, with a median around 104 MPH compared to approximately 90 MPH for non-home runs. 
+  Launch angle also showed a clear difference between the outcome groups. The overall mean launch angle was approximately 12.48 degrees, while home runs had a median launch angle around 28–30 degrees compared to approximately 10–12 degrees for non-home runs. This suggests that the trajectory of a batted ball is another important factor in determining whether it becomes a home run.
+  When you examine exit velocity and launch angle were examined together, home runs were concentrated primarily between approximately 95 and 110 MPH and 20 to 40 degrees. However, some non-home runs appeared within this same region. This indicates that although exit velocity and launch angle are strongly associated with home-run outcomes, they do not guarantee a home run on their own.
+  ##Pitch Velocity and Batted-Ball Type
+  Pitch velocity showed less separation between home runs and non-home runs. The overall mean pitch velocity was approximately 88.86 MPH, and both outcome groups had similar median values around 90 MPH. This suggests that pitch velocity may provide less individual predictive information than exit velocity and launch angle, although it may still contribute when combined with other variables.
+  Batted-ball type showed a stronger relationship with home-run outcomes. Fly balls had the highest home-run percentage at 13.83%, followed by line drives at 8.49%. Ground balls and popups had no recorded home runs in the dataset. These findings reinforce the importance of contact trajectory and support including batted-ball type in the predictive models.
+  ##Ballpark Characteristics
+  Home-run percentages were also compared across the 30 ballparks. Great American Ballpark had the highest home-run percentage at 8.35%, while RingCentral Coliseum and Marlins Park had the lowest percentages at 4.16%. However, these differences should be interpreted cautiously because home-run rates may also reflect differences in hitters and batted-ball characteristics at each stadium.
+  The relationships between outfield dimensions and home-run percentage were relatively weak. Left-field distance had a correlation of -0.267, right-field distance had a correlation of -0.217, and center-field distance had a correlation of -0.132. These negative relationships suggest that parks with longer outfield distances may have slightly lower home-run percentages, but the correlations are not strong enough to explain much of the variation by themselves.
+  Overall, the exploratory analysis identified exit velocity, launch angle, and batted-ball type as particularly important characteristics associated with home runs. These findings helped guide the selection of predictors for the statistical and machine learning models.
+  Visuals
+  \newpage
+    Exit Velocity by Home-Run Outcome
+```{r}
+# Launch speed by home-run outcome
+ggplot(train_clean, aes(x = factor(is_home_run),
+                  y = launch_speed)) +
+  geom_boxplot(fill = "red") +
+  labs(
+    title = "Exit Velocity by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Exit Velocity (MPH)"
+  ) +
+  theme_minimal()
+```
+    Launch Angle by Home-Run Outcome
+```{r}
+ggplot(train_clean, aes(
+  x = factor(is_home_run),
+  y = launch_angle
+)) +
+  geom_boxplot(fill = "orange") +
+  labs(
+    title = "Launch Angle by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Launch Angle (Degrees)"
+  ) +
+  theme_minimal()
+```
+    
+    Exit Velocity and Launch Angle Scatterplot
+```{r}
+# Compare launch speed and launch angle
+# by home-run outcome
+
+ggplot() +
+  geom_point(
+    data = train_clean %>%
+      filter(is_home_run == 0,
+             !is.na(launch_speed),
+             !is.na(launch_angle)),
+    aes(x = launch_speed, y = launch_angle),
+    color = "gray50",
+    alpha = 0.15
+  ) +
+  geom_point(
+    data = train_clean %>%
+      filter(is_home_run == 1,
+             !is.na(launch_speed),
+             !is.na(launch_angle)),
+    aes(x = launch_speed, y = launch_angle),
+    color = "orange",
+    alpha = 0.6
+  ) +
+  labs(
+    title = "Exit Velocity and Launch Angle by Home Run Outcome",
+    x = "Exit Velocity (MPH)",
+    y = "Launch Angle (Degrees)",
+    caption = "Gray = Non-home run | Red = Home run"
+  ) +
+  theme_minimal()
+```
+    Home-Run Percentage by Batted-Ball Type
+```{r}
+# Count batted-ball types
+train_clean %>%
+  dplyr::count(bb_type, sort = TRUE)
+
+# Home-run percentage by batted-ball type
+train_clean %>%
+  dplyr::group_by(bb_type) %>%
+  dplyr::summarise(
+    Total = dplyr::n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = round(
+      mean(is_home_run) * 100, 2
+    )
+  )
+```
+    Outfield Dimensions and Home-Run Percentage
+```{r}
+
+park_hr <- train_clean %>%
+  dplyr::group_by(park, NAME, LF_Dim, CF_Dim, RF_Dim) %>%
+  dplyr::summarise(
+    HR_Percentage = mean(is_home_run, na.rm = TRUE) * 100,
+    .groups = "drop"
+  )
+
+#Left Field
+ggplot(park_hr, aes(x = LF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Left-Field Distance vs. Home-Run Percentage",
+    x = "Left-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+#Center Field
+ggplot(park_hr, aes(x = CF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "maroon") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Center-Field Distance vs. Home-Run Percentage",
+    x = "Center-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# Right Field
+ggplot(park_hr, aes(x = RF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "purple") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Right-Field Distance vs. Home-Run Percentage",
+    x = "Right-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+```
+Exit Velocity Histogram
+```{r, echo=FALSE}
+ggplot(train_clean, aes(x = launch_speed)) +
+  geom_histogram(
+    binwidth = 5,
+    fill = "red",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  labs(
+    title = "Distribution of Exit Velocity",
+    x = "Exit Velocity (MPH)",
+    y = "Number of Batted Balls"
+  ) +
+  theme_minimal()
+
+```
+Launch Angle Histogram
+```{r, echo=FALSE}
+ggplot(train_clean, aes(x = launch_angle)) +
+  geom_histogram(
+    binwidth = 5,
+    fill = "blue",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  labs(
+    title = "Distribution of Launch Angle",
+    x = "Launch Angle (Degrees)",
+    y = "Number of Batted Balls"
+  ) +
+  theme_minimal()
+
+```
+   
+Pitch Velocity
+```{r, echo=FALSE}
+ggplot(train_clean, aes(x = pitch_mph)) +
+  geom_histogram(
+    binwidth = 2,
+    fill = "green",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  labs(
+    title = "Distribution of Pitch Velocity",
+    x = "Pitch Velocity (MPH)",
+    y = "Number of Pitches"
+  ) +
+  theme_minimal()
+
+```
+# Modeling Introduction (Methods)
+  Three supervised modeling approaches were used to predict whether a batted ball resulted in a home run: logistic regression, LASSO logistic regression, and Random Forest. K-means clustering was also used as an unsupervised method to explore patterns among batted balls. These mthods were selected to compare traditional statistical modeling,  regularized regression, ensemble learning, and unsupervised analysis.
+  Before modeling, the labeled data sets was divided into training and validation sets using an 80/20 split. The split was stratified by home-run outcome to maintain similar proportions of home runs and non-home runs in both data sets. Because 5.3% of observations were home runs, maintaining this class distribution was important for evaluating model performance.
+  Two approaches were used to deal with missing launch-speed and launch-angle measurements. The primary approach replaced missing values with the corresponding median calculated from the training data. Additional binary indicators were created to identify observations that originally had missing launch measurements. This approach preserved observations that would otherwise have been excluded. A second complete-case approach retained only observations with both launch measurements available, allowing model performance to be compared with the imputed approach
+  
+  #Logistic Regression
+  Logistic regression was used as both a baseline predictive model and an inferential model. A binomial logistic regression was fitted using launch characteristics, pitch information, batter and pitcher handedness, game situation, and ballpark dimensions. The model estimated the probability that a batted ball resulted in a home run. Its coefficients were also used to examine the relationship between individual predictors and home-run outcomes through odds ratios and confidence intervals.
+
+  #LASSO Logistic Regression
+  LASSO logistic regression was implemented using the glmnet package. This method applies a penalty to regression coefficients, reducing or eliminating less influential predictors. Ten-fold cross-validation was used to select the penalty parameter. Two models were evaluated: lambda.min, which minimizes cross-validation error, and lambda.1se, which provides a more regularized and simpler model. This approach allowed us to examine whether a smaller set of predictors could maintain similar predictive performance.
+
+  #Random Forest
+  Random Forest was implemented using the ranger package with 500 trees, a minimum node size of five, and four randomly selected predictors considered at each split. Because home runs represented a relatively small portion of the dataset, class weights were applied to give home-run observations ten times the weight of non-home-run observations during model training. Permutation importance was also used to identify which predictors contributed most to the model's predictions.
+
+  #K-means Clustering
+    K-means clustering was used to identify groups of batted balls with similar characteristics. Launch speed, launch angle, and pitch speed were standardized before clustering so that differences in measurement scales would not dominate the results. The elbow method was used to examine solutions with two through six clusters, and a three-cluster solution was selected for further analysis. The resulting groups were compared using their average measurements and home-run percentages.
+    Several limitations were considered during model development. The outcome variable was imbalanced, with home runs representing approximately 5.3% of labeled observations. Missing launch measurements also required imputation or the exclusion of incomplete observations. Additionally, batted-ball type is known after contact, meaning the models are designed to predict home-run outcomes after a ball has been hit rather than before a pitch is delivered. Finally, the validation results provide an estimate of predictive performance, while the separate test dataset does not contain known home-run outcomes for direct evaluation.
+    
+# Analysis Result
+  The three supervised models were evaluated using the held-out validation dataset of 8,606 observations. Overall, Random Forest produced the strongest predictive performance, achieving an AUC of 0.9627, compared with 0.9315 for logistic regression and 0.9316 for LASSO using lambda.min. The more regularized LASSO model using lambda.1se achieved an AUC of 0.9302. These results indicate that Random Forest was better able to distinguish between home runs and non-home runs than the regression-based models.
+  
+  At the selected 20% classification threshold, Random Forest achieved 94.09% accuracy, 73.09% sensitivity, 95.26% specificity, and 46.39% precision. Although the model correctly identified a larger percentage of home runs than the other approaches, its precision indicates that some predicted home runs were actually non-home runs. This is important because the data set contains substantially more non-home runs than home runs. The Random Forest model also demonstrated a trade off between sensitivity and precision when the classification threshold changed. Lowering the threshold from 50% to 20% increased sensitivity from 37.6% to 73.09%, while precision decreased from 76.8% to 46.39%. This shows that a lower threshold identifies more actual home runs but also produces more false positives.
+  
+  The complete-case analysis produced higher AUC values across all models than the primary imputed analysis. However, these results were based on a smaller data set. To make a fair comparison, the imputed and complete-case Random Forest models were evaluated on the same 5,088 complete observations. The imputed model achieved an AUC of 0.9828, compared with 0.9810 for the complete-case model. This suggests that median imputation with missingness indicators maintained strong predictive performance without requiring the removal of observations with missing launch measurements.
+  
+  Random Forest variable importance results identified launch angle, launch speed, and batted-ball type as the three most influential predictors. These findings support the exploratory analysis, which showed that home runs were generally associated with higher exit velocities and launch angles within a favorable range. Other variables, including pitch speed, pitch type, and ballpark dimensions, contributed less to the model's predictions.
+  
+  Balanced accuracy was also calculated to account for the class imbalance in the dataset. Random Forest achieved the highest balanced accuracy at 84.18% using a 20% classification threshold, compared with 75.83% for logistic regression, 75.85% for LASSO using lambda.min, and 73.48% for LASSO using lambda.1se. When examining different Random Forest thresholds, balanced accuracy increased from 68.50% at 50% to 76.49% at 30% and 84.18% at 20%. These results further support the selection of Random Forest at the 20% threshold because it provided the strongest balance between identifying home runs and non-home runs.
+  
+  The K-means clustering analysis identified three groups among the 20,774 complete observations. The first cluster contained 3,812 observations and represented batted balls with substantially lower average launch speed and launch angle. This group had no home runs. The second cluster contained 6,704 observations, with an average launch speed of 90.02 mph and launch angle of 22.15 degrees. Its home-run rate was 5.49%. The third cluster contained 10,258 observations and had the highest average launch speed at 94.27 mph. It also had the highest home-run rate at 6.83%. These results suggest that combinations of launch speed, launch angle, and pitch speed help distinguish different types of batted-ball outcomes such as line-drive, fly-ball, and then ground ball/popups as the three groups.
+  
+# Analysis Graphics
+  \newpage
+  Primary model comparison table
+```{r, echo=FALSE}
+# Create the primary model comparison table
+primary_model_comparison <- data.frame(
+  Model = c(
+    "Logistic Regression",
+    "LASSO (lambda.min)",
+    "LASSO (lambda.1se)",
+    "Random Forest"
+  ),
+
+  AUC = c(0.9315, 0.9316, 0.9302, 0.9627),
+
+  Accuracy = c(0.9138, 0.9142, 0.9299, 0.9409),
+
+  Sensitivity = c(0.5842, 0.5842, 0.5164, 0.7309),
+
+  Specificity = c(0.9323, 0.9328, 0.9531, 0.9526),
+
+  Balanced_Accuracy = c(
+    (0.5842 + 0.9323) / 2,
+    (0.5842 + 0.9328) / 2,
+    (0.5164 + 0.9531) / 2,
+    (0.7309 + 0.9526) / 2
+  ),
+
+  Precision = c(0.3260, 0.3276, 0.3819, 0.4639)
+)
+
+# Round results to four decimal places
+primary_model_comparison[-1] <- round(
+  primary_model_comparison[-1], 4
+)
+
+# Display table
+primary_model_comparison
+```
+  
+  Random Forest threshold comparison
+```{r, echo=FALSE}
+# Random Forest threshold comparison
+rf_threshold_comparison <- data.frame(
+  Threshold = c("50%", "30%", "20%"),
+  Accuracy = c(0.9610, 0.9556, 0.9409),
+  Sensitivity = c(0.3760, 0.5514, 0.7309),
+  Specificity = c(0.9940, 0.9783, 0.9526),
+  Precision = c(0.7680, 0.5874, 0.4639)
+)
+
+# Calculate balanced accuracy
+rf_threshold_comparison$Balanced_Accuracy <- (
+  rf_threshold_comparison$Sensitivity +
+  rf_threshold_comparison$Specificity
+) / 2
+
+# Round results
+rf_threshold_comparison[-1] <- round(
+  rf_threshold_comparison[-1], 4
+)
+
+# Display table
+rf_threshold_comparison
+```
+  Complete-case model comparison
+```{r, echo=FALSE}
+# Create the complete-case model comparison table
+complete_case_comparison <- data.frame(
+  Model = c(
+    "Logistic Regression",
+    "LASSO (lambda.min)",
+    "LASSO (lambda.1se)",
+    "Random Forest"
+  ),
+
+  AUC = c(0.9530, 0.9530, 0.9525, 0.9810)
+)
+
+# Display table
+complete_case_comparison
+```
+  
+  Fair comparison of imputation methods
+```{r, echo=FALSE}
+# Create the fair comparison table
+imputation_comparison <- data.frame(
+  Method = c(
+    "Complete-Case Random Forest",
+    "Imputed Random Forest"
+  ),
+
+  Validation_Observations = c(5088, 5088),
+
+  AUC = c(0.9810, 0.9828)
+)
+
+# Display table
+imputation_comparison
+```
+  
+  Random Forest variable importance
+```{r, echo=FALSE}
+# Random Forest variable importance summary
+rf_importance_table <- data.frame(
+  Variable = c(
+    "Launch Angle",
+    "Launch Speed",
+    "Batted-Ball Type"
+  ),
+  Importance = c(
+    "Most influential",
+    "Second most influential",
+    "Third most influential"
+  )
+)
+
+# Display table
+knitr::kable(
+  rf_importance_table,
+  caption = "Top Predictors Identified by the Random Forest"
+)
+```
+  
+  K-means clustering results
+```{r, echo=FALSE}
+# Prepare complete observations for K-means clustering
+cluster_data <- train_clean %>%
+  dplyr::select(
+    launch_speed,
+    launch_angle,
+    pitch_mph,
+    is_home_run
+  ) %>%
+  tidyr::drop_na()
+
+# Standardize the three clustering variables
+cluster_scaled <- scale(
+  cluster_data %>%
+    dplyr::select(launch_speed, launch_angle, pitch_mph)
+)
+
+# Fit K-means with 3 clusters
+set.seed(123)
+
+kmeans_model <- kmeans(
+  cluster_scaled,
+  centers = 3,
+  nstart = 25
+)
+
+# Add cluster assignments to the original measurements
+cluster_results <- cluster_data %>%
+  dplyr::mutate(
+    cluster = factor(kmeans_model$cluster)
+  )
+
+# Summarize results by cluster
+cluster_summary <- cluster_results %>%
+  dplyr::group_by(cluster) %>%
+  dplyr::summarise(
+    Total_Batted_Balls = dplyr::n(),
+    Avg_Launch_Speed = mean(launch_speed),
+    Avg_Launch_Angle = mean(launch_angle),
+    Avg_Pitch_Speed = mean(pitch_mph),
+    Home_Runs = sum(is_home_run),
+    Home_Run_Percentage = mean(is_home_run) * 100,
+    .groups = "drop"
+  )
+
+knitr::kable(
+  cluster_summary,
+  caption = "K-means Cluster Summary"
+)
+
+# Scatterplot 1: Launch speed and launch angle by cluster
+ggplot(cluster_results, aes(
+  x = launch_speed,
+  y = launch_angle,
+  color = cluster
+)) +
+  geom_point(alpha = 0.4, size = 1) +
+  labs(
+    title = "K-means Clustering of Batted Balls",
+    x = "Launch Speed (mph)",
+    y = "Launch Angle (degrees)",
+    color = "Cluster"
+  ) +
+  theme_minimal()
+
+# Scatterplot 2: Home runs highlighted in red
+ggplot(cluster_results, aes(
+  x = launch_speed,
+  y = launch_angle
+)) +
+  geom_point(
+    data = dplyr::filter(cluster_results, is_home_run == 0),
+    color = "gray70",
+    alpha = 0.25,
+    size = 1
+  ) +
+  geom_point(
+    data = dplyr::filter(cluster_results, is_home_run == 1),
+    color = "red",
+    alpha = 0.8,
+    size = 1.5
+  ) +
+  labs(
+    title = "Launch Speed and Angle: Home Runs vs. Other Batted Balls",
+    subtitle = "Home runs highlighted in red",
+    x = "Launch Speed (mph)",
+    y = "Launch Angle (degrees)"
+  ) +
+  theme_minimal()
+```
+\newpage
+# Discussion of Final Models and Analysis
+  The logistic regression results showed that launch speed and launch angle were important predictors of home runs. Holding the other variables constant, each additional mile per hour of launch speed was associated with a 29.2% increase in the odds of a home run (OR = 1.292, 95% CI: 1.275–1.309). Launch angle also had a statistically significant positive association with home runs, with each additional degree associated with a 1.5% increase in the odds (OR = 1.015, 95% CI: 1.008–1.022). These findings support the exploratory analysis and emphasize the importance of how hard and at what angle a ball is hit. These associations do not establish causation.
+  
+  Random Forest performed best among the predictive models, likely because it can capture nonlinear relationships and interactions between variables. However, the dataset's class imbalance remains an important limitation because home runs represented only about 5.3% of labeled observations. As a result, accuracy alone does not fully describe model performance, and the classification threshold affects the balance between sensitivity and precision.There are also limitations related to missing data and predictor availability. Median imputation allowed more observations to be retained, but it may not fully represent the original missing values. Additionally, batted-ball type is only known after contact, meaning this model predicts home-run outcomes using information available after the ball is hit rather than predicting them before a pitch. Finally, the separate test dataset does not contain actual home-run outcomes, so its predictions could not be evaluated directly.
+
+# Conclusion
+  This project demonstrated how statistical modeling and machine learning can be used to analyze and predict home-run outcomes in baseball. Launch speed, launch angle, and batted-ball type were important factors associated with home runs, while Random Forest provided the strongest predictive performance among the models evaluated. The analysis also demonstrated the importance of addressing class imbalance, handling missing data, and selecting appropriate evaluation metrics. Although the models produced strong validation results, limitations such as missing observations, predictor availability, and the lack of actual outcomes in the separate test dataset should be considered. Future work could incorporate additional player and environmental characteristics, explore alternative methods for handling missing data, and evaluate predictions using a test dataset with known outcomes.
+\newpage
+# Citation
+  # References
+
+  Craggy, J. (n.d.). *Baseball* [Data set]. Kaggle. https://www.kaggle.com/datasets/jcraggy/baseball
+  
+# Appendix
+
+The following annotated R code supports the data cleaning, exploratory analysis, modeling, evaluation, and prediction procedures described in the essay. Code is displayed for documentation and is not re-executed when this appendix is rendered.
+
+
+## Appendix A: Data Cleaning
+
+This section contains the code used to inspect missing values, check data quality, and evaluate missing launch measurements.
+
+
+```{r appendix-code-001, echo=TRUE, eval=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(tidyverse)
+library(tinytex)
+```
+
+
+```{r appendix-code-002, echo=TRUE, eval=FALSE}
+#Investigate missing values
+
+# Identify combinations of missing launch measurements
+train %>%
+  summarise(
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Missing_Both = sum(
+      is.na(launch_speed) & is.na(launch_angle)
+    ),
+    Missing_Speed_Only = sum(
+      is.na(launch_speed) & !is.na(launch_angle)
+    ),
+    Missing_Angle_Only = sum(
+      !is.na(launch_speed) & is.na(launch_angle)
+    )
+  )
+
+# Check home run outcomes when measurements are missing
+train %>%
+  filter(
+    is.na(launch_speed) | is.na(launch_angle)
+  ) %>%
+  count(is_home_run)
+```
+
+
+```{r appendix-code-003, echo=TRUE, eval=FALSE}
+# Look at home runs with missing launch measurements
+missing_hr <- train %>%
+  filter(
+    is_home_run == 1,
+    is.na(launch_speed) | is.na(launch_angle)
+  )
+
+# Check missing measurement combinations
+missing_hr %>%
+  summarise(
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Missing_Both = sum(
+      is.na(launch_speed) & is.na(launch_angle)
+    )
+  )
+
+# Check batted ball types
+missing_hr %>%
+  count(bb_type, sort = TRUE)
+
+# Look at the actual observations
+missing_hr %>%
+  select(
+    bip_id,
+    bb_type,
+    bearing,
+    pitch_name,
+    park,
+    launch_speed,
+    launch_angle,
+    is_home_run
+  ) %>%
+  head(15)
+```
+
+
+```{r appendix-code-004, echo=TRUE, eval=FALSE}
+# Compare missing measurements by batted ball type
+train %>%
+  mutate(
+    Missing_Speed = is.na(launch_speed),
+    Missing_Angle = is.na(launch_angle)
+  ) %>%
+  group_by(bb_type) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(Missing_Speed),
+    Missing_Angle = sum(Missing_Angle),
+    .groups = "drop"
+  )
+
+# Compare missing measurements by ballpark
+train %>%
+  group_by(park) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(Missing_Speed))
+
+# Investigate the six missing batted ball types
+train %>%
+  filter(is.na(bb_type)) %>%
+  select(
+    bip_id, game_date, park,
+    launch_speed, launch_angle, is_home_run
+  )
+```
+
+
+```{r appendix-code-005, echo=TRUE, eval=FALSE}
+train %>%
+  group_by(park) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Percent_Missing_Speed = round(Missing_Speed / Total * 100, 2),
+    Percent_Missing_Angle = round(Missing_Angle / Total * 100, 2),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(Percent_Missing_Speed))
+```
+
+
+```{r appendix-code-006, echo=TRUE, eval=FALSE}
+# Check for missing home-run outcomes
+sum(is.na(train$is_home_run))
+
+# Check for duplicate rows
+sum(duplicated(train))
+
+# Check home-run outcome distribution
+train %>%
+  count(is_home_run) %>%
+  mutate(Percentage = round(n / sum(n) * 100, 2))
+```
+
+
+```{r appendix-code-007, echo=TRUE, eval=FALSE}
+# Missing both launch measurements
+missing_both <- train %>%
+  filter(is.na(launch_speed) & is.na(launch_angle)) %>%
+  nrow()
+
+# Missing launch speed only
+missing_speed_only <- train %>%
+  filter(is.na(launch_speed) & !is.na(launch_angle)) %>%
+  nrow()
+
+# Missing launch angle only
+missing_angle_only <- train %>%
+  filter(!is.na(launch_speed) & is.na(launch_angle)) %>%
+  nrow()
+
+# Display results
+missing_both
+missing_speed_only
+missing_angle_only
+```
+
+
+```{r appendix-code-008, echo=TRUE, eval=FALSE}
+# Compare home-run outcomes for observations
+# with and without launch measurements
+
+train %>%
+  mutate(
+    Missing_Launch_Data = ifelse(
+      is.na(launch_speed) | is.na(launch_angle),
+      "Missing",
+      "Complete"
+    )
+  ) %>%
+  group_by(Missing_Launch_Data) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    Home_Run_Percentage = round(mean(is_home_run) * 100, 2)
+  )
+```
+
+
+```{r appendix-code-009, echo=TRUE, eval=FALSE}
+train %>%
+  group_by(is_home_run) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Percent_Missing_Speed =
+      round(mean(is.na(launch_speed)) * 100, 2),
+    Percent_Missing_Angle =
+      round(mean(is.na(launch_angle)) * 100, 2)
+  )
+```
+
+
+## Appendix B: Data Preparation and Exploratory Analysis
+
+This section contains the code used to summarize variables and produce the exploratory tables and graphics.
+
+
+```{r appendix-code-010, echo=TRUE, eval=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(tidyverse)
+library(tinytex)
+```
+
+
+```{r appendix-code-011, echo=TRUE, eval=FALSE}
+# Summary statistics for launch speed
+train %>%
+  summarise(
+    Mean = mean(launch_speed, na.rm = TRUE),
+    Median = median(launch_speed, na.rm = TRUE),
+    SD = sd(launch_speed, na.rm = TRUE),
+    Minimum = min(launch_speed, na.rm = TRUE),
+    Maximum = max(launch_speed, na.rm = TRUE)
+  )
+
+# Distribution of launch speed
+ggplot(train, aes(x = launch_speed)) +
+  geom_histogram(binwidth = 5, fill = "steelblue",
+                 color = "white") +
+  labs(
+    title = "Distribution of Exit Velocity",
+    x = "Exit Velocity (MPH)",
+    y = "Number of Batted Balls"
+  ) +
+  theme_minimal()
+
+# Launch speed by home-run outcome
+ggplot(train, aes(x = factor(is_home_run),
+                  y = launch_speed)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Exit Velocity by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Exit Velocity (MPH)"
+  ) +
+  theme_minimal()
+```
+
+
+```{r appendix-code-012, echo=TRUE, eval=FALSE}
+train %>%
+  summarise(
+    Mean = mean(launch_angle, na.rm = TRUE),
+    Median = median(launch_angle, na.rm = TRUE),
+    SD = sd(launch_angle, na.rm = TRUE),
+    Minimum = min(launch_angle, na.rm = TRUE),
+    Maximum = max(launch_angle, na.rm = TRUE)
+  )
+ggplot(train, aes(x = launch_angle)) +
+  geom_histogram(
+    binwidth = 5,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  labs(
+    title = "Distribution of Launch Angle",
+    x = "Launch Angle (Degrees)",
+    y = "Number of Batted Balls"
+  ) +
+  theme_minimal()
+
+ggplot(train, aes(
+  x = factor(is_home_run),
+  y = launch_angle
+)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Launch Angle by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Launch Angle (Degrees)"
+  ) +
+  theme_minimal()
+```
+
+
+```{r appendix-code-013, echo=TRUE, eval=FALSE}
+# Compare launch speed and launch angle
+# by home-run outcome
+
+ggplot() +
+  geom_point(
+    data = train %>%
+      filter(is_home_run == 0,
+             !is.na(launch_speed),
+             !is.na(launch_angle)),
+    aes(x = launch_speed, y = launch_angle),
+    color = "gray50",
+    alpha = 0.15
+  ) +
+  geom_point(
+    data = train %>%
+      filter(is_home_run == 1,
+             !is.na(launch_speed),
+             !is.na(launch_angle)),
+    aes(x = launch_speed, y = launch_angle),
+    color = "red",
+    alpha = 0.6
+  ) +
+  labs(
+    title = "Exit Velocity and Launch Angle by Home Run Outcome",
+    x = "Exit Velocity (MPH)",
+    y = "Launch Angle (Degrees)",
+    caption = "Gray = Non-home run | Red = Home run"
+  ) +
+  theme_minimal()
+```
+
+
+```{r appendix-code-014, echo=TRUE, eval=FALSE}
+train %>%
+  summarise(
+    Mean = mean(pitch_mph, na.rm = TRUE),
+    Median = median(pitch_mph, na.rm = TRUE),
+    SD = sd(pitch_mph, na.rm = TRUE),
+    Minimum = min(pitch_mph, na.rm = TRUE),
+    Maximum = max(pitch_mph, na.rm = TRUE)
+  )
+
+ggplot(train, aes(x = pitch_mph)) +
+  geom_histogram(
+    binwidth = 2,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  labs(
+    title = "Distribution of Pitch Velocity",
+    x = "Pitch Velocity (MPH)",
+    y = "Number of Pitches"
+  ) +
+  theme_minimal()
+
+ggplot(train, aes(
+  x = factor(is_home_run),
+  y = pitch_mph
+)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Pitch Velocity by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Pitch Velocity (MPH)"
+  ) +
+  theme_minimal()
+```
+
+
+```{r appendix-code-015, echo=TRUE, eval=FALSE}
+# Count batted-ball types
+train %>%
+  count(bb_type, sort = TRUE)
+
+# Home-run percentage by batted-ball type
+train %>%
+  group_by(bb_type) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = round(
+      mean(is_home_run) * 100, 2
+    )
+  )
+```
+
+
+```{r appendix-code-016, echo=TRUE, eval=FALSE}
+# Examine ballpark identifiers
+train %>%
+  count(park, sort = TRUE)
+
+# Check number of unique ballparks
+n_distinct(train$park)
+```
+
+
+```{r appendix-code-017, echo=TRUE, eval=FALSE}
+# Display park dimension column names
+names(parks)
+
+# Display the park dimensions dataset
+head(parks)
+
+# Check number of parks
+nrow(parks)
+```
+
+
+```{r appendix-code-018, echo=TRUE, eval=FALSE}
+# Calculate home-run percentage by ballpark
+
+park_hr <- train %>%
+  group_by(park) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = round(
+      mean(is_home_run) * 100, 2
+    )
+  ) %>%
+  left_join(parks, by = "park")
+
+# Display results
+park_hr %>%
+  select(
+    park, NAME, Total, Home_Runs,
+    HR_Percentage
+  ) %>%
+  arrange(desc(HR_Percentage))
+```
+
+
+```{r appendix-code-019, echo=TRUE, eval=FALSE}
+parks %>%
+  summarise(
+    Mean_LF = mean(LF_Dim, na.rm = TRUE),
+    Mean_CF = mean(CF_Dim, na.rm = TRUE),
+    Mean_RF = mean(RF_Dim, na.rm = TRUE),
+    Mean_LF_W = mean(LF_W, na.rm = TRUE),
+    Mean_CF_W = mean(CF_W, na.rm = TRUE),
+    Mean_RF_W = mean(RF_W, na.rm = TRUE)
+  )
+```
+
+
+```{r appendix-code-020, echo=TRUE, eval=FALSE}
+# Left Field Distance
+ggplot(park_hr, aes(x = LF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Left-Field Distance vs. Home-Run Percentage",
+    x = "Left-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# Center Field Distance
+ggplot(park_hr, aes(x = CF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Center-Field Distance vs. Home-Run Percentage",
+    x = "Center-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# Right Field Distance
+ggplot(park_hr, aes(x = RF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Right-Field Distance vs. Home-Run Percentage",
+    x = "Right-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# correlations between the dimensions and home-run percentages.
+park_hr %>%
+  summarise(
+    LF_Correlation = cor(LF_Dim, HR_Percentage),
+    CF_Correlation = cor(CF_Dim, HR_Percentage),
+    RF_Correlation = cor(RF_Dim, HR_Percentage)
+  )
+park_hr %>%
+  summarise(
+    LF_W_Correlation = cor(LF_W, HR_Percentage),
+    CF_W_Correlation = cor(CF_W, HR_Percentage),
+    RF_W_Correlation = cor(RF_W, HR_Percentage)
+  )
+parks %>%
+  count(Cover)
+```
+
+
+```{r appendix-code-021, echo=TRUE, eval=FALSE}
+park_hr %>%
+  group_by(Cover) %>%
+  summarise(
+    Number_of_Parks = n(),
+    Average_HR_Percentage = mean(HR_Percentage),
+    Median_HR_Percentage = median(HR_Percentage),
+    SD_HR_Percentage = sd(HR_Percentage)
+  )
+
+ggplot(park_hr, aes(x = Cover, y = HR_Percentage, fill = Cover)) +
+  geom_boxplot() +
+  geom_jitter(width = 0.15, alpha = 0.7) +
+  labs(
+    title = "Home-Run Percentage by Park Roof Coverage",
+    x = "Roof Coverage",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+
+```{r appendix-code-022, echo=TRUE, eval=FALSE}
+train %>%
+  group_by(is_batter_lefty) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = mean(is_home_run) * 100
+  )
+```
+
+
+```{r appendix-code-023, echo=TRUE, eval=FALSE}
+train %>%
+  group_by(park, is_batter_lefty) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = mean(is_home_run) * 100,
+    .groups = "drop"
+  )
+```
+
+
+```{r appendix-code-024, echo=TRUE, eval=FALSE}
+handedness_park <- train %>%
+  group_by(park, is_batter_lefty) %>%
+  summarise(
+    HR_Percentage = mean(is_home_run) * 100,
+    .groups = "drop"
+  )
+
+ggplot(handedness_park,
+       aes(x = factor(park),
+           y = HR_Percentage,
+           fill = factor(is_batter_lefty))) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Home-Run Percentage by Park and Batter Handedness",
+    x = "Park",
+    y = "Home-Run Percentage",
+    fill = "Batter Handedness",
+    caption = "0 = Right-handed, 1 = Left-handed"
+  ) +
+  theme_minimal()
+```
+
+
+```{r appendix-code-025, echo=TRUE, eval=FALSE}
+train %>%
+  group_by(pitch_name) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = mean(is_home_run) * 100
+  ) %>%
+  arrange(desc(HR_Percentage))
+```
+
+
+```{r appendix-code-026, echo=TRUE, eval=FALSE}
+train_model <- train %>%
+  left_join(parks, by = "park")
+
+#
+train_model %>%
+  summarise(
+    Total_Rows = n(),
+    Missing_LF_Dim = sum(is.na(LF_Dim)),
+    Missing_CF_Dim = sum(is.na(CF_Dim)),
+    Missing_RF_Dim = sum(is.na(RF_Dim))
+  )
+```
+
+
+```{r appendix-code-027, echo=TRUE, eval=FALSE}
+train_model %>%
+  summarise(
+    across(
+      everything(),
+      ~ sum(is.na(.))
+    )
+  )
+
+train_model %>%
+  summarise(
+    Missing_Pitch = sum(is.na(pitch_mph)),
+    Missing_Launch_Speed = sum(is.na(launch_speed)),
+    Missing_Launch_Angle = sum(is.na(launch_angle)),
+    All_Three_Missing = sum(
+      is.na(pitch_mph) &
+      is.na(launch_speed) &
+      is.na(launch_angle)
+    ),
+    At_Least_One_Missing = sum(
+      is.na(pitch_mph) |
+      is.na(launch_speed) |
+      is.na(launch_angle)
+    )
+  )
+```
+
+
+```{r appendix-code-028, echo=TRUE, eval=FALSE}
+train_clean <- train_model %>%
+  filter(
+    !(is.na(launch_speed) & is.na(launch_angle))
+  )
+dim(train_clean)
+
+train_clean %>%
+  summarise(
+    Missing_Launch_Speed = sum(is.na(launch_speed)),
+    Missing_Launch_Angle = sum(is.na(launch_angle)),
+    Missing_Pitch = sum(is.na(pitch_mph))
+  )
+
+train_clean %>%
+  count(bb_type, sort = TRUE)
+train_clean %>%
+  count(pitch_name, sort = TRUE)
+train_clean %>%
+  count(Cover, sort = TRUE)
+
+train_clean <- train_clean %>%
+  filter(!is.na(bb_type)) %>%
+  mutate(
+    pitch_name = if_else(
+      pitch_name == "Forkball",
+      "Other",
+      pitch_name
+    )
+  )
+dim(train_clean)
+train_clean %>%
+  count(pitch_name)
+```
+
+
+```{r appendix-code-029, echo=TRUE, eval=FALSE}
+test_clean <- test %>%
+  left_join(parks, by = "park") %>%
+  filter(
+    !(is.na(launch_speed) & is.na(launch_angle)),
+    !is.na(bb_type)
+  ) %>%
+  mutate(
+    pitch_name = if_else(
+      pitch_name == "Forkball",
+      "Other",
+      pitch_name
+    )
+  )
+
+dim(test_clean)
+
+test_clean %>%
+  summarise(
+    Missing_Launch_Speed = sum(is.na(launch_speed)),
+    Missing_Launch_Angle = sum(is.na(launch_angle)),
+    Missing_Pitch = sum(is.na(pitch_mph)),
+    Missing_Park_Dimensions = sum(is.na(LF_Dim))
+  )
+```
+
+
+## Appendix C: Modeling, Evaluation, and Final Predictions
+
+This section contains the code used to prepare modeling datasets, fit and evaluate models, perform clustering, interpret logistic regression, and generate final predictions.
+
+
+```{r appendix-code-030, echo=TRUE, eval=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(tidyverse)
+library(tinytex)
+library(plyr)
+library(pROC)
+library(glmnet)
+library(ranger)
+```
+
+
+```{r appendix-code-031, echo=TRUE, eval=FALSE}
+model_data <- train_clean %>%
+  select(
+    is_home_run,
+    launch_speed,
+    launch_angle,
+    pitch_mph,
+    pitch_name,
+    bb_type,
+    is_batter_lefty,
+    is_pitcher_lefty,
+    balls,
+    strikes,
+    outs_when_up,
+    inning,
+    LF_Dim,
+    CF_Dim,
+    RF_Dim,
+    LF_W,
+    CF_W,
+    RF_W,
+    Cover
+  )
+test_model <- test_clean %>%
+  select(
+    launch_speed,
+    launch_angle,
+    pitch_mph,
+    pitch_name,
+    bb_type,
+    is_batter_lefty,
+    is_pitcher_lefty,
+    balls,
+    strikes,
+    outs_when_up,
+    inning,
+    LF_Dim,
+    CF_Dim,
+    RF_Dim,
+    LF_W,
+    CF_W,
+    RF_W,
+    Cover
+  )
+
+dim(model_data)
+dim(test_model)
+```
+
+
+```{r appendix-code-032, echo=TRUE, eval=FALSE}
+test_predict <- test %>%
+  left_join(parks, by = "park") %>%
+  mutate(
+    pitch_name = if_else(
+      pitch_name == "Forkball",
+      "Other",
+      pitch_name
+    )
+  )
+test_model <- test_predict %>%
+  select(
+    launch_speed,
+    launch_angle,
+    pitch_mph,
+    pitch_name,
+    bb_type,
+    is_batter_lefty,
+    is_pitcher_lefty,
+    balls,
+    strikes,
+    outs_when_up,
+    inning,
+    LF_Dim,
+    CF_Dim,
+    RF_Dim,
+    LF_W,
+    CF_W,
+    RF_W,
+    Cover
+  )
+```
+
+
+```{r appendix-code-033, echo=TRUE, eval=FALSE}
+set.seed(123)
+
+# Create a 80-20 split with that data
+hr_rows <- which(model_data$is_home_run == 1)
+non_hr_rows <- which(model_data$is_home_run == 0)
+
+train_indices <- c(
+  sample(hr_rows, floor(0.80 * length(hr_rows))),
+  sample(non_hr_rows, floor(0.80 * length(non_hr_rows)))
+)
+
+train_data <- model_data[train_indices, ]
+validation_data <- model_data[-train_indices, ]
+
+dim(train_data)
+dim(validation_data)
+
+mean(train_data$is_home_run) * 100
+mean(validation_data$is_home_run) * 100
+```
+
+
+```{r appendix-code-034, echo=TRUE, eval=FALSE}
+train_data %>%
+  summarise(
+    across(everything(), ~ sum(is.na(.)))
+  )
+validation_data %>%
+  summarise(
+    across(everything(), ~ sum(is.na(.)))
+  )
+```
+
+
+```{r appendix-code-035, echo=TRUE, eval=FALSE}
+# Calculate median launch measurements using training data only
+launch_speed_median <- median(
+  train_data$launch_speed,
+  na.rm = TRUE
+)
+
+launch_angle_median <- median(
+  train_data$launch_angle,
+  na.rm = TRUE
+)
+
+# Display the medians
+launch_speed_median
+launch_angle_median
+```
+
+
+```{r appendix-code-036, echo=TRUE, eval=FALSE}
+# Create copies of the training and validation datasets
+train_imputed <- train_data
+validation_imputed <- validation_data
+test_imputed <- test_model
+
+# Create indicators for missing launch measurements
+# 1 = originally missing, 0 = originally observed
+train_imputed$missing_speed <- as.integer(
+  is.na(train_imputed$launch_speed)
+)
+
+train_imputed$missing_angle <- as.integer(
+  is.na(train_imputed$launch_angle)
+)
+
+validation_imputed$missing_speed <- as.integer(
+  is.na(validation_imputed$launch_speed)
+)
+
+validation_imputed$missing_angle <- as.integer(
+  is.na(validation_imputed$launch_angle)
+)
+
+test_imputed$missing_speed <- as.integer(
+  is.na(test_imputed$launch_speed)
+)
+
+test_imputed$missing_angle <- as.integer(
+  is.na(test_imputed$launch_angle)
+)
+
+# Replace missing launch speed with the training median
+train_imputed$launch_speed[
+  is.na(train_imputed$launch_speed)
+] <- launch_speed_median
+
+validation_imputed$launch_speed[
+  is.na(validation_imputed$launch_speed)
+] <- launch_speed_median
+
+test_imputed$launch_speed[
+  is.na(test_imputed$launch_speed)
+] <- launch_speed_median
+
+# Replace missing launch angle with the training median
+train_imputed$launch_angle[
+  is.na(train_imputed$launch_angle)
+] <- launch_angle_median
+
+validation_imputed$launch_angle[
+  is.na(validation_imputed$launch_angle)
+] <- launch_angle_median
+
+test_imputed$launch_angle[
+  is.na(test_imputed$launch_angle)
+] <- launch_angle_median
+```
+
+
+```{r appendix-code-037, echo=TRUE, eval=FALSE}
+# Check that launch measurements no longer have missing values
+train_imputed %>%
+  summarise(
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle))
+  )
+
+# Check how many observations received imputed values
+train_imputed %>%
+  summarise(
+    Imputed_Speed = sum(missing_speed),
+    Imputed_Angle = sum(missing_angle)
+  )
+```
+
+
+```{r appendix-code-038, echo=TRUE, eval=FALSE}
+# Keep only observations with both launch measurements present
+train_complete <- train_data %>%
+  filter(
+    !is.na(launch_speed),
+    !is.na(launch_angle)
+  )
+
+# Apply the same filtering to validation data
+validation_complete <- validation_data %>%
+  filter(
+    !is.na(launch_speed),
+    !is.na(launch_angle)
+  )
+
+# Check the number of observations remaining
+dim(train_complete)
+dim(validation_complete)
+```
+
+
+```{r appendix-code-039, echo=TRUE, eval=FALSE}
+# Check missing values in the imputed training dataset
+train_imputed %>%
+  summarise(
+    across(everything(), ~ sum(is.na(.)))
+  )
+
+# Check missing values in the complete-case training dataset
+train_complete %>%
+  summarise(
+    across(everything(), ~ sum(is.na(.)))
+  )
+```
+
+
+```{r appendix-code-040, echo=TRUE, eval=FALSE}
+# Check the structure of categorical predictors
+str(train_imputed[, c("pitch_name", "bb_type", "Cover")])
+```
+
+
+```{r appendix-code-041, echo=TRUE, eval=FALSE}
+# Convert categorical predictors into factors
+train_imputed <- train_imputed %>%
+  mutate(
+    pitch_name = as.factor(pitch_name),
+    bb_type = as.factor(bb_type),
+    Cover = as.factor(Cover)
+  )
+
+validation_imputed <- validation_imputed %>%
+  mutate(
+    pitch_name = factor(pitch_name, levels = levels(train_imputed$pitch_name)),
+    bb_type = factor(bb_type, levels = levels(train_imputed$bb_type)),
+    Cover = factor(Cover, levels = levels(train_imputed$Cover))
+  )
+
+test_imputed <- test_imputed %>%
+  mutate(
+    pitch_name = factor(pitch_name, levels = levels(train_imputed$pitch_name)),
+    bb_type = factor(bb_type, levels = levels(train_imputed$bb_type)),
+    Cover = factor(Cover, levels = levels(train_imputed$Cover))
+  )
+# Check the updated variable types
+str(train_imputed[, c("pitch_name", "bb_type", "Cover")])
+```
+
+
+```{r appendix-code-042, echo=TRUE, eval=FALSE}
+# Fit the baseline logistic regression model
+logistic_model <- glm(
+  is_home_run ~ .,
+  data = train_imputed,
+  family = binomial(link = "logit")
+)
+
+# Display the model results
+summary(logistic_model)
+```
+
+
+```{r appendix-code-043, echo=TRUE, eval=FALSE}
+# Generate predicted home-run probabilities for validation data
+validation_predictions <- predict(
+  logistic_model,
+  newdata = validation_imputed,
+  type = "response"
+)
+
+# Convert probabilities into predicted classifications
+# Using 0.50 as the initial classification threshold
+validation_class <- ifelse(
+  validation_predictions >= 0.50,
+  1,
+  0
+)
+
+# Create a confusion matrix
+table(
+  Actual = validation_imputed$is_home_run,
+  Predicted = validation_class
+)
+```
+
+
+```{r appendix-code-044, echo=TRUE, eval=FALSE}
+# Generate predicted probabilities for the validation dataset
+validation_predictions <- predict(
+  logistic_model,
+  newdata = validation_imputed,
+  type = "response"
+)
+
+# Classify a ball as a home run when probability is at least 20%
+validation_class_20 <- ifelse(validation_predictions >= 0.20, 1, 0)
+
+# Display the new confusion matrix
+table(
+  Actual = validation_imputed$is_home_run,
+  Predicted = validation_class_20
+)
+```
+
+
+```{r appendix-code-045, echo=TRUE, eval=FALSE}
+# Calculate the ROC curve using validation outcomes and probabilities
+logistic_roc <- roc(
+  response = validation_imputed$is_home_run,
+  predictor = validation_predictions
+)
+
+# Display the area under the ROC curve
+auc(logistic_roc)
+
+# Plot the ROC curve
+plot(
+  logistic_roc,
+  main = "Logistic Regression ROC Curve",
+  col = "blue",
+  lwd = 2
+)
+```
+
+
+```{r appendix-code-046, echo=TRUE, eval=FALSE}
+# Create the predictor matrix from the training data
+# model.matrix automatically converts categorical variables into dummy variables
+x_train <- model.matrix(
+  is_home_run ~ .,
+  data = train_imputed
+)[, -1]
+
+# Create the home run outcome vector
+y_train <- train_imputed$is_home_run
+
+# Create the validation predictor matrix using the same variables
+x_validation <- model.matrix(
+  is_home_run ~ .,
+  data = validation_imputed
+)[, -1]
+
+# Check the number of predictor columns in each dataset
+dim(x_train)
+dim(x_validation)
+
+# Confirm that the predictor columns match
+identical(colnames(x_train), colnames(x_validation))
+```
+
+
+```{r appendix-code-047, echo=TRUE, eval=FALSE}
+# Set a seed so the cross-validation results are reproducible
+set.seed(123)
+
+# Fit a cross-validated LASSO logistic regression model
+lasso_cv <- cv.glmnet(
+  x = x_train,
+  y = y_train,
+  family = "binomial",
+  alpha = 1,
+  nfolds = 10,
+  type.measure = "deviance"
+)
+
+# Display the selected lambda values
+lasso_cv$lambda.min
+lasso_cv$lambda.1se
+
+# Plot the cross-validation results
+plot(lasso_cv)
+```
+
+
+```{r appendix-code-048, echo=TRUE, eval=FALSE}
+# Generate validation probabilities using lambda.min
+lasso_pred_min <- predict(
+  lasso_cv,
+  newx = x_validation,
+  s = "lambda.min",
+  type = "response"
+)
+
+# Generate validation probabilities using lambda.1se
+lasso_pred_1se <- predict(
+  lasso_cv,
+  newx = x_validation,
+  s = "lambda.1se",
+  type = "response"
+)
+
+# Calculate ROC curves for both LASSO models
+lasso_roc_min <- roc(validation_imputed$is_home_run, as.vector(lasso_pred_min))
+lasso_roc_1se <- roc(validation_imputed$is_home_run, as.vector(lasso_pred_1se))
+
+# Display the AUC for both models
+auc(lasso_roc_min)
+auc(lasso_roc_1se)
+```
+
+
+```{r appendix-code-049, echo=TRUE, eval=FALSE}
+# Extract coefficients using lambda.min
+lasso_coef_min <- coef(lasso_cv, s = "lambda.min")
+
+# Extract coefficients using lambda.1se
+lasso_coef_1se <- coef(lasso_cv, s = "lambda.1se")
+
+# Display predictors retained by lambda.min
+lasso_coef_min[lasso_coef_min[, 1] != 0, , drop = FALSE]
+
+# Display predictors retained by lambda.1se
+lasso_coef_1se[lasso_coef_1se[, 1] != 0, , drop = FALSE]
+```
+
+
+```{r appendix-code-050, echo=TRUE, eval=FALSE}
+# Create copies of the training and validation datasets
+rf_train <- train_imputed
+rf_validation <- validation_imputed
+
+# Convert the home run outcome into a factor
+# The levels represent non-home run (0) and home run (1)
+rf_train$is_home_run <- factor(rf_train$is_home_run, levels = c(0, 1))
+rf_validation$is_home_run <- factor(rf_validation$is_home_run, levels = c(0, 1))
+
+# Ensure categorical predictors are factors
+rf_train$pitch_name <- as.factor(rf_train$pitch_name)
+rf_train$bb_type <- as.factor(rf_train$bb_type)
+rf_train$Cover <- as.factor(rf_train$Cover)
+
+# Match validation factor levels to the training data
+rf_validation$pitch_name <- factor(
+  rf_validation$pitch_name,
+  levels = levels(rf_train$pitch_name)
+)
+
+rf_validation$bb_type <- factor(
+  rf_validation$bb_type,
+  levels = levels(rf_train$bb_type)
+)
+
+rf_validation$Cover <- factor(
+  rf_validation$Cover,
+  levels = levels(rf_train$Cover)
+)
+
+# Check the structure of the random forest training data
+str(rf_train)
+
+# Display the number of observations in each outcome class
+table(rf_train$is_home_run)
+
+# Display the proportion of each outcome class
+prop.table(table(rf_train$is_home_run))
+```
+
+
+```{r appendix-code-051, echo=TRUE, eval=FALSE}
+# Set a seed so the random forest results are reproducible
+set.seed(123)
+
+# Fit the random forest model
+rf_model <- ranger(
+  is_home_run ~ .,
+  data = rf_train,
+  num.trees = 500,
+  mtry = floor(sqrt(ncol(rf_train) - 1)),
+  min.node.size = 5,
+  probability = TRUE,
+  class.weights = c("0" = 1, "1" = 10),
+  importance = "permutation"
+)
+
+# Display the random forest model summary
+print(rf_model)
+```
+
+
+```{r appendix-code-052, echo=TRUE, eval=FALSE}
+# Generate predicted probabilities for the validation dataset
+rf_predictions <- predict(
+  rf_model,
+  data = rf_validation
+)$predictions
+
+# Extract the probability of a home run (class 1)
+rf_hr_probability <- rf_predictions[, "1"]
+
+# Display the first few predicted probabilities
+head(rf_hr_probability)
+```
+
+
+```{r appendix-code-053, echo=TRUE, eval=FALSE}
+# Calculate the random forest ROC curve
+rf_roc <- roc(
+  response = as.numeric(as.character(rf_validation$is_home_run)),
+  predictor = rf_hr_probability
+)
+
+# Display the random forest AUC
+auc(rf_roc)
+
+# Plot the ROC curve
+plot(
+  rf_roc,
+  main = "Random Forest ROC Curve",
+  col = "darkgreen",
+  lwd = 2
+)
+```
+
+
+```{r appendix-code-054, echo=TRUE, eval=FALSE}
+# Extract variable importance from the random forest
+rf_importance <- sort(
+  rf_model$variable.importance,
+  decreasing = TRUE
+)
+
+# Display variable importance
+rf_importance
+
+# Create a bar plot of the 15 most important predictors
+barplot(
+  head(rf_importance, 15),
+  las = 2,
+  main = "Random Forest: Top 15 Important Predictors",
+  ylab = "Permutation Importance",
+  cex.names = 0.8
+)
+```
+
+
+```{r appendix-code-055, echo=TRUE, eval=FALSE}
+# Create predictions using a 50% probability threshold
+rf_class_50 <- ifelse(rf_hr_probability >= 0.50, 1, 0)
+
+# Create predictions using a 30% probability threshold
+rf_class_30 <- ifelse(rf_hr_probability >= 0.30, 1, 0)
+
+# Create predictions using a 20% probability threshold
+rf_class_20 <- ifelse(rf_hr_probability >= 0.20, 1, 0)
+
+# Display the confusion matrix at 50%
+table(
+  Actual = rf_validation$is_home_run,
+  Predicted = rf_class_50
+)
+
+# Display the confusion matrix at 30%
+table(
+  Actual = rf_validation$is_home_run,
+  Predicted = rf_class_30
+)
+
+# Display the confusion matrix at 20%
+table(
+  Actual = rf_validation$is_home_run,
+  Predicted = rf_class_20
+)
+```
+
+
+```{r appendix-code-056, echo=TRUE, eval=FALSE}
+# Create a function to calculate classification performance
+calculate_metrics <- function(actual, predicted) {
+
+  # Convert actual outcomes to numeric values
+  actual <- as.numeric(as.character(actual))
+
+  # Create the confusion matrix
+  cm <- table(
+    factor(actual, levels = c(0, 1)),
+    factor(predicted, levels = c(0, 1))
+  )
+
+  # Extract the four confusion matrix values
+  true_negative <- cm[1, 1]
+  false_positive <- cm[1, 2]
+  false_negative <- cm[2, 1]
+  true_positive <- cm[2, 2]
+
+  # Calculate accuracy
+  accuracy <- (true_positive + true_negative) / sum(cm)
+
+  # Calculate sensitivity
+  sensitivity <- true_positive / (true_positive + false_negative)
+
+  # Calculate specificity
+  specificity <- true_negative / (true_negative + false_positive)
+
+  # Calculate precision
+  precision <- true_positive / (true_positive + false_positive)
+
+  # Return the performance metrics
+  return(data.frame(
+    Accuracy = accuracy,
+    Sensitivity = sensitivity,
+    Specificity = specificity,
+    Precision = precision
+  ))
+}
+```
+
+
+```{r appendix-code-057, echo=TRUE, eval=FALSE}
+# Get the actual validation outcomes
+actual_values <- validation_imputed$is_home_run
+
+# Logistic regression predictions at 20%
+logistic_class_20 <- ifelse(validation_predictions >= 0.20, 1, 0)
+
+# LASSO lambda.min predictions at 20%
+lasso_class_min_20 <- ifelse(as.vector(lasso_pred_min) >= 0.20, 1, 0)
+
+# LASSO lambda.1se predictions at 20%
+lasso_class_1se_20 <- ifelse(as.vector(lasso_pred_1se) >= 0.20, 1, 0)
+
+# Random forest predictions at 20%
+rf_class_20 <- ifelse(rf_hr_probability >= 0.20, 1, 0)
+
+# Random forest predictions at 30%
+rf_class_30 <- ifelse(rf_hr_probability >= 0.30, 1, 0)
+```
+
+
+```{r appendix-code-058, echo=TRUE, eval=FALSE}
+# Calculate metrics for every model and threshold
+model_comparison <- rbind(
+
+  # Original logistic regression
+  cbind(
+    Model = "Logistic Regression",
+    Threshold = "20%",
+    calculate_metrics(actual_values, logistic_class_20)
+  ),
+
+  # LASSO using lambda.min
+  cbind(
+    Model = "LASSO (lambda.min)",
+    Threshold = "20%",
+    calculate_metrics(actual_values, lasso_class_min_20)
+  ),
+
+  # LASSO using lambda.1se
+  cbind(
+    Model = "LASSO (lambda.1se)",
+    Threshold = "20%",
+    calculate_metrics(actual_values, lasso_class_1se_20)
+  ),
+
+  # Random forest using a 20% threshold
+  cbind(
+    Model = "Random Forest",
+    Threshold = "20%",
+    calculate_metrics(actual_values, rf_class_20)
+  ),
+
+  # Random forest using a 30% threshold
+  cbind(
+    Model = "Random Forest",
+    Threshold = "30%",
+    calculate_metrics(actual_values, rf_class_30)
+  )
+)
+
+# Convert performance metrics into percentages
+model_comparison[, 3:6] <- lapply(
+  model_comparison[, 3:6],
+  function(x) round(as.numeric(x) * 100, 2)
+)
+
+# Display the final comparison table
+model_comparison
+```
+
+
+```{r appendix-code-059, echo=TRUE, eval=FALSE}
+# Convert categorical predictors to factors in the complete-case training data
+train_complete <- train_complete %>%
+  mutate(
+    pitch_name = factor(pitch_name),
+    bb_type = factor(bb_type),
+    Cover = factor(Cover)
+  )
+
+# Match validation factor levels to training factor levels
+validation_complete <- validation_complete %>%
+  mutate(
+    pitch_name = factor(pitch_name, levels = levels(train_complete$pitch_name)),
+    bb_type = factor(bb_type, levels = levels(train_complete$bb_type)),
+    Cover = factor(Cover, levels = levels(train_complete$Cover))
+  )
+
+# Fit logistic regression using complete observations only
+logistic_complete <- glm(
+  is_home_run ~ .,
+  data = train_complete,
+  family = binomial(link = "logit")
+)
+
+# Display the model results
+summary(logistic_complete)
+```
+
+
+```{r appendix-code-060, echo=TRUE, eval=FALSE}
+# Generate predicted probabilities for complete-case validation data
+complete_predictions <- predict(
+  logistic_complete,
+  newdata = validation_complete,
+  type = "response"
+)
+
+# Calculate the ROC curve
+complete_roc <- roc(
+  response = validation_complete$is_home_run,
+  predictor = complete_predictions
+)
+
+# Display the complete-case AUC
+auc(complete_roc)
+
+# Plot the ROC curve
+plot(
+  complete_roc,
+  main = "Complete-Case Logistic Regression ROC Curve",
+  col = "red",
+  lwd = 2
+)
+```
+
+
+```{r appendix-code-061, echo=TRUE, eval=FALSE}
+# Create the training predictor matrix using complete-case data
+x_train_complete <- model.matrix(
+  is_home_run ~ .,
+  data = train_complete
+)[, -1]
+
+# Create the training outcome vector
+y_train_complete <- train_complete$is_home_run
+
+# Create the validation predictor matrix
+x_validation_complete <- model.matrix(
+  is_home_run ~ .,
+  data = validation_complete
+)[, -1]
+
+# Check that the training and validation columns match
+identical(
+  colnames(x_train_complete),
+  colnames(x_validation_complete)
+)
+
+# Check the matrix dimensions
+dim(x_train_complete)
+dim(x_validation_complete)
+```
+
+
+```{r appendix-code-062, echo=TRUE, eval=FALSE}
+# Set a seed for reproducibility
+set.seed(123)
+
+# Fit LASSO logistic regression using 10-fold cross-validation
+lasso_complete_cv <- cv.glmnet(
+  x = x_train_complete,
+  y = y_train_complete,
+  family = "binomial",
+  alpha = 1,
+  nfolds = 10,
+  type.measure = "deviance"
+)
+
+# Display the selected penalty values
+lasso_complete_cv$lambda.min
+lasso_complete_cv$lambda.1se
+
+# Plot cross-validation results
+plot(lasso_complete_cv)
+```
+
+
+```{r appendix-code-063, echo=TRUE, eval=FALSE}
+# Generate validation probabilities using lambda.min
+lasso_complete_pred_min <- predict(
+  lasso_complete_cv,
+  newx = x_validation_complete,
+  s = "lambda.min",
+  type = "response"
+)
+
+# Generate validation probabilities using lambda.1se
+lasso_complete_pred_1se <- predict(
+  lasso_complete_cv,
+  newx = x_validation_complete,
+  s = "lambda.1se",
+  type = "response"
+)
+
+# Calculate the ROC curve for lambda.min
+lasso_complete_roc_min <- roc(
+  response = validation_complete$is_home_run,
+  predictor = as.vector(lasso_complete_pred_min)
+)
+
+# Calculate the ROC curve for lambda.1se
+lasso_complete_roc_1se <- roc(
+  response = validation_complete$is_home_run,
+  predictor = as.vector(lasso_complete_pred_1se)
+)
+
+# Display both AUC values
+auc(lasso_complete_roc_min)
+auc(lasso_complete_roc_1se)
+```
+
+
+```{r appendix-code-064, echo=TRUE, eval=FALSE}
+# Make copies so we don't change our original datasets
+rf_train_complete <- train_complete
+rf_validation_complete <- validation_complete
+
+# Convert the outcome into a factor for classification
+rf_train_complete$is_home_run <- factor(
+  rf_train_complete$is_home_run,
+  levels = c(0, 1)
+)
+
+rf_validation_complete$is_home_run <- factor(
+  rf_validation_complete$is_home_run,
+  levels = c(0, 1)
+)
+
+# Convert categorical predictors into factors
+rf_train_complete$pitch_name <- as.factor(rf_train_complete$pitch_name)
+rf_train_complete$bb_type <- as.factor(rf_train_complete$bb_type)
+rf_train_complete$Cover <- as.factor(rf_train_complete$Cover)
+
+# Make sure validation data uses the same factor levels as training
+rf_validation_complete$pitch_name <- factor(
+  rf_validation_complete$pitch_name,
+  levels = levels(rf_train_complete$pitch_name)
+)
+
+rf_validation_complete$bb_type <- factor(
+  rf_validation_complete$bb_type,
+  levels = levels(rf_train_complete$bb_type)
+)
+
+rf_validation_complete$Cover <- factor(
+  rf_validation_complete$Cover,
+  levels = levels(rf_train_complete$Cover)
+)
+
+# Check the dimensions of both datasets
+dim(rf_train_complete)
+dim(rf_validation_complete)
+
+# Check the home run distribution
+table(rf_train_complete$is_home_run)
+```
+
+
+```{r appendix-code-065, echo=TRUE, eval=FALSE}
+# Set seed for reproducibility
+set.seed(123)
+
+# Fit the Random Forest model on complete-case data
+rf_model_complete <- ranger(
+  is_home_run ~ .,
+  data = rf_train_complete,
+  num.trees = 500,
+  mtry = 4,
+  min.node.size = 5,
+  probability = TRUE,
+  class.weights = c("0" = 1, "1" = 10),
+  importance = "permutation"
+)
+
+# Display model results
+rf_model_complete
+```
+
+
+```{r appendix-code-066, echo=TRUE, eval=FALSE}
+# Generate predicted probabilities on complete-case validation data
+rf_predictions_complete <- predict(
+  rf_model_complete,
+  data = rf_validation_complete
+)$predictions
+
+# Extract the probability of a home run
+rf_hr_probability_complete <- rf_predictions_complete[, "1"]
+
+# Calculate ROC curve and AUC
+library(pROC)
+
+rf_roc_complete <- roc(
+  rf_validation_complete$is_home_run,
+  rf_hr_probability_complete
+)
+
+# Display AUC
+auc(rf_roc_complete)
+```
+
+
+```{r appendix-code-067, echo=TRUE, eval=FALSE}
+# Identify validation observations with both launch measurements available
+complete_validation_rows <- which(
+  validation_imputed$missing_speed == 0 &
+  validation_imputed$missing_angle == 0
+)
+
+# Check that we have the same 5,088 observations
+length(complete_validation_rows)
+
+# Extract predictions from the original imputed Random Forest
+# using only those complete-case observations
+rf_imputed_complete_prob <- rf_hr_probability[complete_validation_rows]
+
+# Calculate AUC for the imputed model on the same validation observations
+rf_imputed_complete_roc <- roc(
+  validation_complete$is_home_run,
+  rf_imputed_complete_prob
+)
+
+# Display the comparable AUC
+auc(rf_imputed_complete_roc)
+
+# Display the complete-case Random Forest AUC for comparison
+auc(rf_roc_complete)
+```
+
+
+```{r appendix-code-068, echo=TRUE, eval=FALSE}
+# Extract variable importance from the complete-case Random Forest
+rf_importance_complete <- sort(
+  rf_model_complete$variable.importance,
+  decreasing = TRUE
+)
+
+# Display the top 10 most important variables
+head(rf_importance_complete, 10)
+
+# Select the top 10 variables
+top_10_importance <- head(rf_importance_complete, 10)
+
+# Create a horizontal bar plot
+barplot(
+  rev(top_10_importance),
+  main = "Top 10 Random Forest Predictors (Complete Cases)",
+  xlab = "Permutation Importance",
+  horiz = TRUE,
+  las = 1
+)
+```
+
+
+```{r appendix-code-069, echo=TRUE, eval=FALSE}
+# Select the three variables used for clustering
+cluster_data <- train_complete %>%
+  select(launch_speed, launch_angle, pitch_mph)
+
+# Standardize the variables so they have comparable scales
+cluster_scaled <- scale(cluster_data)
+
+# Check the dimensions of the clustering dataset
+dim(cluster_scaled)
+
+# Check that there are no missing values
+colSums(is.na(cluster_scaled))
+
+# View the first few standardized observations
+head(cluster_scaled)
+```
+
+
+```{r appendix-code-070, echo=TRUE, eval=FALSE}
+# Set a random seed so results are reproducible
+set.seed(123)
+
+# Create an empty vector to store within-cluster variation
+wss <- numeric(5)
+
+# Test between 2 and 6 clusters
+for (k in 2:6) {
+
+  # Fit a K-means model with k clusters
+  kmeans_test <- kmeans(
+    cluster_scaled,
+    centers = k,
+    nstart = 25
+  )
+
+  # Save the within-cluster sum of squares
+  wss[k - 1] <- kmeans_test$tot.withinss
+}
+
+# Plot the elbow curve
+plot(
+  2:6,
+  wss,
+  type = "b",
+  pch = 19,
+  xlab = "Number of Clusters (K)",
+  ylab = "Total Within-Cluster Sum of Squares",
+  main = "Elbow Method for K-means"
+)
+```
+
+
+```{r appendix-code-071, echo=TRUE, eval=FALSE}
+# Set seed for reproducibility
+set.seed(123)
+
+# Build K-means model with 3 clusters
+kmeans_model <- kmeans(
+  cluster_scaled,
+  centers = 3,
+  nstart = 25
+)
+
+# Display the K-means results
+kmeans_model
+
+# Count observations in each cluster
+kmeans_model$size
+
+# Add cluster assignments to the original complete-case dataset
+cluster_results <- train_complete %>%
+  mutate(cluster = factor(kmeans_model$cluster))
+
+# View the first few observations
+head(cluster_results)
+```
+
+
+```{r appendix-code-072, echo=TRUE, eval=FALSE}
+# Summarize the original measurements and home run rates by cluster
+cluster_summary <- cluster_results %>%
+  dplyr::group_by(cluster) %>%
+  dplyr::summarise(
+    total_batted_balls = dplyr::n(),
+    avg_launch_speed = mean(launch_speed, na.rm = TRUE),
+    avg_launch_angle = mean(launch_angle, na.rm = TRUE),
+    avg_pitch_speed = mean(pitch_mph, na.rm = TRUE),
+    home_runs = sum(is_home_run, na.rm = TRUE),
+    home_run_percentage = mean(is_home_run, na.rm = TRUE) * 100
+  )
+
+# Display the cluster summary
+cluster_summary
+```
+
+
+```{r appendix-code-073, echo=TRUE, eval=FALSE}
+# Plot launch speed and launch angle, colored by cluster
+ggplot(cluster_results, aes(
+  x = launch_speed,
+  y = launch_angle,
+  color = cluster
+)) +
+  geom_point(alpha = 0.4, size = 1) +
+  labs(
+    title = "K-means Clustering of Batted Balls",
+    x = "Launch Speed (mph)",
+    y = "Launch Angle (degrees)",
+    color = "Cluster"
+  ) +
+  theme_minimal()
+
+# Create a scatterplot highlighting home runs
+ggplot(cluster_results, aes(
+  x = launch_speed,
+  y = launch_angle
+)) +
+  geom_point(
+    data = filter(cluster_results, is_home_run == 0),
+    color = "gray70",
+    alpha = 0.25,
+    size = 1
+  ) +
+  geom_point(
+    data = filter(cluster_results, is_home_run == 1),
+    color = "red",
+    alpha = 0.8,
+    size = 1.5
+  ) +
+  labs(
+    title = "Launch Speed and Angle: Home Runs vs. Other Batted Balls",
+    subtitle = "Home runs highlighted in red",
+    x = "Launch Speed (mph)",
+    y = "Launch Angle (degrees)"
+  ) +
+  theme_minimal()
+
+# Plot home run percentage for each cluster
+ggplot(cluster_summary, aes(
+  x = cluster,
+  y = home_run_percentage,
+  fill = cluster
+)) +
+  geom_col() +
+  labs(
+    title = "Home Run Percentage by Cluster",
+    x = "Cluster",
+    y = "Home Run Percentage"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+
+```{r appendix-code-074, echo=TRUE, eval=FALSE}
+# Generate LASSO predictions using the minimum lambda
+lasso_pred_min <- predict(
+  lasso_cv,
+  newx = x_validation,
+  s = "lambda.min",
+  type = "response"
+)
+
+# Generate LASSO predictions using the 1-SE lambda
+lasso_pred_1se <- predict(
+  lasso_cv,
+  newx = x_validation,
+  s = "lambda.1se",
+  type = "response"
+)
+
+# Check the prediction dimensions
+dim(lasso_pred_min)
+dim(lasso_pred_1se)
+```
+
+
+```{r appendix-code-075, echo=TRUE, eval=FALSE}
+# Create a function to calculate model performance
+evaluate_model <- function(actual, probabilities, threshold = 0.20) {
+
+  # Convert actual outcomes into 0 and 1
+  actual <- as.numeric(as.character(actual))
+
+  # Convert predicted probabilities into classifications
+  predicted <- ifelse(probabilities >= threshold, 1, 0)
+
+  # Calculate confusion matrix values
+  TP <- sum(predicted == 1 & actual == 1)
+  TN <- sum(predicted == 0 & actual == 0)
+  FP <- sum(predicted == 1 & actual == 0)
+  FN <- sum(predicted == 0 & actual == 1)
+
+  # Calculate performance metrics
+  accuracy <- (TP + TN) / (TP + TN + FP + FN)
+  sensitivity <- TP / (TP + FN)
+  specificity <- TN / (TN + FP)
+  precision <- TP / (TP + FP)
+
+  # Calculate ROC AUC
+  model_roc <- pROC::roc(actual, probabilities, quiet = TRUE)
+  model_auc <- as.numeric(pROC::auc(model_roc))
+
+  # Return all performance metrics
+  data.frame(
+    AUC = model_auc,
+    Accuracy = accuracy,
+    Sensitivity = sensitivity,
+    Specificity = specificity,
+    Precision = precision
+  )
+}
+```
+
+
+```{r appendix-code-076, echo=TRUE, eval=FALSE}
+# Evaluate Logistic Regression
+logistic_results <- evaluate_model(
+  validation_imputed$is_home_run,
+  validation_predictions
+)
+
+# Evaluate LASSO using lambda.min
+lasso_min_results <- evaluate_model(
+  validation_imputed$is_home_run,
+  as.vector(lasso_pred_min)
+)
+
+# Evaluate LASSO using lambda.1se
+lasso_1se_results <- evaluate_model(
+  validation_imputed$is_home_run,
+  as.vector(lasso_pred_1se)
+)
+
+# Evaluate Random Forest
+rf_results <- evaluate_model(
+  validation_imputed$is_home_run,
+  rf_hr_probability
+)
+
+# Combine all model results into one table
+model_comparison <- rbind(
+  cbind(Model = "Logistic Regression", logistic_results),
+  cbind(Model = "LASSO (lambda.min)", lasso_min_results),
+  cbind(Model = "LASSO (lambda.1se)", lasso_1se_results),
+  cbind(Model = "Random Forest", rf_results)
+)
+
+# Round numerical results to four decimal places
+model_comparison[, -1] <- round(
+  model_comparison[, -1],
+  4
+)
+
+# Display the comparison table
+model_comparison
+```
+
+
+```{r appendix-code-077, echo=TRUE, eval=FALSE}
+# Check the original labeled training dataset
+dim(train_model)
+
+# Check missing launch measurements
+sum(is.na(train_model$launch_speed))
+sum(is.na(train_model$launch_angle))
+
+# Check observations missing both measurements
+sum(
+  is.na(train_model$launch_speed) &
+  is.na(train_model$launch_angle)
+)
+
+# Check missing batted-ball types
+sum(is.na(train_model$bb_type))
+```
+
+
+```{r appendix-code-078, echo=TRUE, eval=FALSE}
+# Create a copy of the original training dataset
+final_train <- train_model
+
+# Remove the 6 observations with missing batted-ball type
+final_train <- final_train %>%
+  filter(!is.na(bb_type))
+
+# Group the rare Forkball category into Other
+final_train <- final_train %>%
+  mutate(
+    pitch_name = as.character(pitch_name),
+    pitch_name = ifelse(pitch_name == "Forkball", "Other", pitch_name)
+  )
+
+# Create indicators for missing launch measurements
+final_train <- final_train %>%
+  mutate(
+    missing_speed = ifelse(is.na(launch_speed), 1, 0),
+    missing_angle = ifelse(is.na(launch_angle), 1, 0)
+  )
+
+# Calculate medians from the full training dataset
+speed_median <- median(final_train$launch_speed, na.rm = TRUE)
+angle_median <- median(final_train$launch_angle, na.rm = TRUE)
+
+# Replace missing launch measurements with their medians
+final_train <- final_train %>%
+  mutate(
+    launch_speed = ifelse(
+      is.na(launch_speed), speed_median, launch_speed
+    ),
+    launch_angle = ifelse(
+      is.na(launch_angle), angle_median, launch_angle
+    )
+  )
+
+# Convert categorical variables into factors
+final_train <- final_train %>%
+  mutate(
+    pitch_name = as.factor(pitch_name),
+    bb_type = as.factor(bb_type),
+    Cover = as.factor(Cover)
+  )
+
+# Check the final training dataset
+dim(final_train)
+
+# Confirm no missing launch measurements remain
+colSums(is.na(final_train[, c("launch_speed", "launch_angle")]))
+```
+
+
+```{r appendix-code-079, echo=TRUE, eval=FALSE}
+# Convert home run outcome into a classification factor
+train_imputed$is_home_run <- factor(
+  train_imputed$is_home_run,
+  levels = c(0, 1)
+)
+
+# Verify the outcome classes
+table(train_imputed$is_home_run)
+
+# Set seed for reproducibility
+set.seed(123)
+
+# Fit the final Random Forest using all labeled training observations
+final_rf_model <- ranger(
+  is_home_run ~ .,
+  data = train_imputed,
+  num.trees = 500,
+  mtry = 4,
+  min.node.size = 5,
+  probability = TRUE,
+  class.weights = c("0" = 1, "1" = 10),
+  importance = "permutation"
+)
+
+# Display final model results
+final_rf_model
+```
+
+
+```{r appendix-code-080, echo=TRUE, eval=FALSE}
+# Compare the dimensions of our datasets
+dim(train_imputed)
+dim(final_train)
+
+# Check the outcome distribution in each
+table(train_imputed$is_home_run)
+table(final_train$is_home_run)
+```
+
+
+```{r appendix-code-081, echo=TRUE, eval=FALSE}
+# Convert the outcome into a classification factor
+final_train$is_home_run <- factor(
+  final_train$is_home_run,
+  levels = c(0, 1)
+)
+
+# Convert categorical predictors into factors
+final_train$pitch_name <- as.factor(final_train$pitch_name)
+final_train$bb_type <- as.factor(final_train$bb_type)
+final_train$Cover <- as.factor(final_train$Cover)
+
+# Check outcome distribution
+table(final_train$is_home_run)
+
+# Check dataset dimensions
+dim(final_train)
+```
+
+
+```{r appendix-code-082, echo=TRUE, eval=FALSE}
+# Set seed for reproducibility
+set.seed(123)
+
+# Train Random Forest using all labeled observations
+final_rf_model <- ranger(
+  is_home_run ~ .,
+  data = final_train,
+  num.trees = 500,
+  mtry = 4,
+  min.node.size = 5,
+  probability = TRUE,
+  class.weights = c("0" = 1, "1" = 10),
+  importance = "permutation"
+)
+
+# Display final model results
+final_rf_model
+```
+
+
+```{r appendix-code-083, echo=TRUE, eval=FALSE}
+# Select only the predictors used in our original Random Forest
+final_train_model <- final_train %>%
+  dplyr::select(
+    is_home_run,
+    launch_speed,
+    launch_angle,
+    pitch_mph,
+    pitch_name,
+    bb_type,
+    is_batter_lefty,
+    is_pitcher_lefty,
+    balls,
+    strikes,
+    outs_when_up,
+    inning,
+    LF_Dim,
+    CF_Dim,
+    RF_Dim,
+    LF_W,
+    CF_W,
+    RF_W,
+    Cover,
+    missing_speed,
+    missing_angle
+  )
+
+# Check the dimensions
+dim(final_train_model)
+```
+
+
+```{r appendix-code-084, echo=TRUE, eval=FALSE}
+# Set seed for reproducibility
+set.seed(123)
+
+# Fit Random Forest using the full labeled dataset
+final_rf_model <- ranger(
+  is_home_run ~ .,
+  data = final_train_model,
+  num.trees = 500,
+  mtry = 4,
+  min.node.size = 5,
+  probability = TRUE,
+  class.weights = c("0" = 1, "1" = 10),
+  importance = "permutation"
+)
+
+# Display final model
+final_rf_model
+```
+
+
+```{r appendix-code-085, echo=TRUE, eval=FALSE}
+# Select the same predictors used by the final training model
+final_test_model <- test_predict %>%
+  dplyr::select(
+    launch_speed,
+    launch_angle,
+    pitch_mph,
+    pitch_name,
+    bb_type,
+    is_batter_lefty,
+    is_pitcher_lefty,
+    balls,
+    strikes,
+    outs_when_up,
+    inning,
+    LF_Dim,
+    CF_Dim,
+    RF_Dim,
+    LF_W,
+    CF_W,
+    RF_W,
+    Cover
+  )
+
+# Create missingness indicators before imputation
+final_test_model <- final_test_model %>%
+  mutate(
+    missing_speed = ifelse(is.na(launch_speed), 1, 0),
+    missing_angle = ifelse(is.na(launch_angle), 1, 0)
+  )
+
+# Impute using medians from the full training dataset
+final_test_model <- final_test_model %>%
+  mutate(
+    launch_speed = ifelse(
+      is.na(launch_speed), speed_median, launch_speed
+    ),
+    launch_angle = ifelse(
+      is.na(launch_angle), angle_median, launch_angle
+    )
+  )
+
+# Match categorical factor levels to the training dataset
+final_test_model$pitch_name <- factor(
+  final_test_model$pitch_name,
+  levels = levels(final_train_model$pitch_name)
+)
+
+final_test_model$bb_type <- factor(
+  final_test_model$bb_type,
+  levels = levels(final_train_model$bb_type)
+)
+
+final_test_model$Cover <- factor(
+  final_test_model$Cover,
+  levels = levels(final_train_model$Cover)
+)
+
+# Check dimensions and missing values
+dim(final_test_model)
+colSums(is.na(final_test_model))
+```
+
+
+```{r appendix-code-086, echo=TRUE, eval=FALSE}
+# Compare the original test dataset and joined test dataset
+dim(test)
+dim(test_predict)
+
+# Check whether park dimensions contain duplicate park IDs
+sum(duplicated(parks$park))
+
+# Check the pitch types in the test data
+table(test_predict$pitch_name, useNA = "always")
+
+# Check the batted-ball types in the test data
+table(test_predict$bb_type, useNA = "always")
+
+# Check the categories available in the training data
+levels(final_train_model$pitch_name)
+levels(final_train_model$bb_type)
+```
+
+
+```{r appendix-code-087, echo=TRUE, eval=FALSE}
+# Convert pitch names to character so we can recode categories
+final_test_model$pitch_name <- as.character(final_test_model$pitch_name)
+
+# Group pitch types not represented in training into Other
+known_pitch_types <- levels(final_train_model$pitch_name)
+
+final_test_model$pitch_name[
+  !is.na(final_test_model$pitch_name) &
+  !final_test_model$pitch_name %in% known_pitch_types
+] <- "Other"
+
+# Assign missing pitch types to Other as well
+final_test_model$pitch_name[
+  is.na(final_test_model$pitch_name)
+] <- "Other"
+
+# Assign missing batted-ball types to Unknown
+final_test_model$bb_type <- as.character(final_test_model$bb_type)
+
+final_test_model$bb_type[
+  is.na(final_test_model$bb_type)
+] <- "Unknown"
+
+# Convert back to factors with matching training levels
+final_test_model$pitch_name <- factor(
+  final_test_model$pitch_name,
+  levels = c(known_pitch_types, "Other")
+)
+
+final_test_model$bb_type <- factor(
+  final_test_model$bb_type,
+  levels = c(levels(final_train_model$bb_type), "Unknown")
+)
+
+# Check remaining missing values
+colSums(is.na(final_test_model))
+```
+
+
+```{r appendix-code-088, echo=TRUE, eval=FALSE}
+# Start with all original labeled training observations
+final_train_model <- train_model %>%
+  mutate(
+    # Create missingness indicators before imputation
+    missing_speed = as.integer(is.na(launch_speed)),
+    missing_angle = as.integer(is.na(launch_angle)),
+
+    # Group the rare Forkball category into Other
+    pitch_name = as.character(pitch_name),
+    pitch_name = ifelse(pitch_name == "Forkball", "Other", pitch_name),
+
+    # Preserve missing batted-ball types as Unknown
+    bb_type = as.character(bb_type),
+    bb_type = ifelse(is.na(bb_type), "Unknown", bb_type),
+
+    # Impute using full training medians
+    launch_speed = ifelse(is.na(launch_speed), speed_median, launch_speed),
+    launch_angle = ifelse(is.na(launch_angle), angle_median, launch_angle),
+
+    # Convert categorical predictors to factors
+    pitch_name = factor(pitch_name),
+    bb_type = factor(bb_type),
+    Cover = factor(Cover),
+
+    # Ensure outcome is a classification factor
+    is_home_run = factor(is_home_run, levels = c(0, 1))
+  ) %>%
+  dplyr::select(
+    is_home_run, launch_speed, launch_angle, pitch_mph,
+    pitch_name, bb_type, is_batter_lefty, is_pitcher_lefty,
+    balls, strikes, outs_when_up, inning,
+    LF_Dim, CF_Dim, RF_Dim, LF_W, CF_W, RF_W, Cover,
+    missing_speed, missing_angle
+  )
+
+# Verify the training dataset
+dim(final_train_model)
+
+# Check the new categories
+table(final_train_model$pitch_name)
+table(final_train_model$bb_type)
+```
+
+
+```{r appendix-code-089, echo=TRUE, eval=FALSE}
+# Convert pitch_name to character so we can change its categories
+final_train_model$pitch_name <- as.character(final_train_model$pitch_name)
+
+# Group the rare Forkball category into Other
+final_train_model$pitch_name[
+  final_train_model$pitch_name == "Forkball"
+] <- "Other"
+
+# Convert pitch_name back into a factor
+final_train_model$pitch_name <- factor(final_train_model$pitch_name)
+
+# Check the updated pitch categories
+table(final_train_model$pitch_name)
+```
+
+
+```{r appendix-code-090, echo=TRUE, eval=FALSE}
+# Check the batted-ball type categories
+table(final_train_model$bb_type, useNA = "ifany")
+```
+
+
+```{r appendix-code-091, echo=TRUE, eval=FALSE}
+# Convert bb_type to character so we can replace missing values
+final_train_model$bb_type <- as.character(final_train_model$bb_type)
+
+# Replace missing batted-ball types with Unknown
+final_train_model$bb_type[
+  is.na(final_train_model$bb_type)
+] <- "Unknown"
+
+# Convert bb_type back into a factor
+final_train_model$bb_type <- factor(final_train_model$bb_type)
+
+# Check the updated categories
+table(final_train_model$bb_type, useNA = "ifany")
+```
+
+
+```{r appendix-code-092, echo=TRUE, eval=FALSE}
+# Convert pitch_name to character
+final_test_model$pitch_name <- as.character(final_test_model$pitch_name)
+
+# Group pitch types not represented in training into Other
+known_pitches <- levels(final_train_model$pitch_name)
+
+final_test_model$pitch_name[
+  !final_test_model$pitch_name %in% known_pitches
+] <- "Other"
+
+# Replace missing batted-ball types with Unknown
+final_test_model$bb_type <- as.character(final_test_model$bb_type)
+
+final_test_model$bb_type[
+  is.na(final_test_model$bb_type)
+] <- "Unknown"
+
+# Match factor levels to the training dataset
+final_test_model$pitch_name <- factor(
+  final_test_model$pitch_name,
+  levels = levels(final_train_model$pitch_name)
+)
+
+final_test_model$bb_type <- factor(
+  final_test_model$bb_type,
+  levels = levels(final_train_model$bb_type)
+)
+
+final_test_model$Cover <- factor(
+  final_test_model$Cover,
+  levels = levels(final_train_model$Cover)
+)
+
+# Check for missing values after matching categories
+colSums(is.na(final_test_model))
+```
+
+
+```{r appendix-code-093, echo=TRUE, eval=FALSE}
+# Set seed so results are reproducible
+set.seed(123)
+
+# Fit the final Random Forest using all labeled training data
+final_rf_model <- ranger(
+  is_home_run ~ .,
+  data = final_train_model,
+  num.trees = 500,
+  mtry = 4,
+  min.node.size = 5,
+  probability = TRUE,
+  class.weights = c("0" = 1, "1" = 10),
+  importance = "permutation"
+)
+
+# Display the model summary
+final_rf_model
+```
+
+
+```{r appendix-code-094, echo=TRUE, eval=FALSE}
+# Predict probabilities for every observation in the test dataset
+final_test_predictions <- predict(
+  final_rf_model,
+  data = final_test_model
+)$predictions
+
+# Extract the probability of a home run
+final_hr_probability <- final_test_predictions[, "1"]
+
+# Check the number and distribution of predictions
+length(final_hr_probability)
+summary(final_hr_probability)
+```
+
+
+```{r appendix-code-095, echo=TRUE, eval=FALSE}
+# Create a data frame containing the original test IDs and predictions
+final_predictions <- data.frame(
+  bip_id = test_predict$bip_id,
+  home_run_probability = final_hr_probability,
+
+  # Classify observations using the 20% threshold from validation
+  predicted_home_run = ifelse(final_hr_probability >= 0.20, 1, 0)
+)
+
+# Preview the first six predictions
+head(final_predictions)
+
+# Count predicted home runs and non-home runs
+table(final_predictions$predicted_home_run)
+
+# Check the dimensions
+dim(final_predictions)
+```
+
+
+```{r appendix-code-096, echo=TRUE, eval=FALSE}
+# Export predictions to a CSV file
+write.csv(
+  final_predictions,
+  "baseball_home_run_predictions.csv",
+  row.names = FALSE
+)
+```
+
+
+```{r appendix-code-097, echo=TRUE, eval=FALSE}
+# Get the logistic regression coefficient estimates
+model_coefficients <- coef(logistic_model)
+
+# Calculate 95% confidence intervals for the coefficients
+model_ci <- confint.default(logistic_model)
+
+# Convert coefficients and confidence intervals into odds ratios
+odds_ratio_results <- data.frame(
+  Variable = names(model_coefficients),
+
+  # Convert log-odds coefficients into odds ratios
+  Odds_Ratio = exp(model_coefficients),
+
+  # Calculate lower and upper 95% confidence limits
+  Lower_CI = exp(model_ci[, 1]),
+  Upper_CI = exp(model_ci[, 2]),
+
+  # Get p-values from the logistic regression
+  P_Value = summary(logistic_model)$coefficients[, 4]
+)
+
+# Round the results for easier reading
+odds_ratio_results <- odds_ratio_results %>%
+  mutate(
+    Odds_Ratio = round(Odds_Ratio, 3),
+    Lower_CI = round(Lower_CI, 3),
+    Upper_CI = round(Upper_CI, 3),
+    P_Value = round(P_Value, 4)
+  )
+
+# Display the results
+odds_ratio_results
+```
+
+
+```{r appendix-code-098, echo=TRUE, eval=FALSE}
+# Create the primary model comparison table
+primary_model_comparison <- data.frame(
+  Model = c(
+    "Logistic Regression",
+    "LASSO (lambda.min)",
+    "LASSO (lambda.1se)",
+    "Random Forest"
+  ),
+
+  AUC = c(0.9315, 0.9316, 0.9302, 0.9627),
+
+  Accuracy = c(0.9138, 0.9142, 0.9299, 0.9409),
+
+  Sensitivity = c(0.5842, 0.5842, 0.5164, 0.7309),
+
+  Specificity = c(0.9323, 0.9328, 0.9531, 0.9526),
+
+  Precision = c(0.3260, 0.3276, 0.3819, 0.4639)
+)
+
+# Round results to four decimal places
+primary_model_comparison[-1] <- round(
+  primary_model_comparison[-1], 4
+)
+
+# Display table
+primary_model_comparison
+```
+
+
+```{r appendix-code-099, echo=TRUE, eval=FALSE}
+# Create the Random Forest threshold comparison table
+rf_threshold_comparison <- data.frame(
+  Threshold = c("50%", "30%", "20%"),
+
+  Accuracy = c(0.9610, 0.9556, 0.9409),
+
+  Sensitivity = c(0.3760, 0.5514, 0.7309),
+
+  Specificity = c(0.9940, 0.9783, 0.9526),
+
+  Precision = c(0.7680, 0.5874, 0.4639)
+)
+
+# Display table
+rf_threshold_comparison
+```
+
+
+```{r appendix-code-100, echo=TRUE, eval=FALSE}
+# Create the complete-case model comparison table
+complete_case_comparison <- data.frame(
+  Model = c(
+    "Logistic Regression",
+    "LASSO (lambda.min)",
+    "LASSO (lambda.1se)",
+    "Random Forest"
+  ),
+
+  AUC = c(0.9530, 0.9530, 0.9525, 0.9810)
+)
+
+# Display table
+complete_case_comparison
+```
+
+
+```{r appendix-code-101, echo=TRUE, eval=FALSE}
+# Create the fair comparison table
+imputation_comparison <- data.frame(
+  Method = c(
+    "Complete-Case Random Forest",
+    "Imputed Random Forest"
+  ),
+
+  Validation_Observations = c(5088, 5088),
+
+  AUC = c(0.9810, 0.9828)
+)
+
+# Display table
+imputation_comparison
+```
+
+
+```{r appendix-code-102, echo=TRUE, eval=FALSE}
+# Create the dataset comparison table
+dataset_comparison <- data.frame(
+  Analysis = c(
+    "Imputed Dataset",
+    "Complete-Case Dataset"
+  ),
+
+  Training_Observations = c(
+    34420,
+    20774
+  ),
+
+  Validation_Observations = c(
+    8606,
+    5088
+  ),
+
+  Total_Observations = c(
+    43026,
+    25862
+  )
+)
+
+# Display table
+dataset_comparison
+```
+
+
+```{r appendix-code-103, echo=TRUE, eval=FALSE}
+# Extract Random Forest variable importance
+rf_importance <- data.frame(
+  Variable = names(rf_model$variable.importance),
+  Importance = as.numeric(rf_model$variable.importance)
+)
+
+# Sort variables from most to least important
+rf_importance <- rf_importance %>%
+  arrange(desc(Importance))
+
+# Round importance values
+rf_importance$Importance <- round(
+  rf_importance$Importance, 6
+)
+
+# Display the top 10 predictors
+head(rf_importance, 10)
+```

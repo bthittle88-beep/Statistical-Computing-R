@@ -1,0 +1,179 @@
+---
+title: "Assignment 5"
+author: "Beau Hittle"
+date: "2026-09-27"
+output:
+  pdf_document: default
+  html_document: default
+---
+LINK: https://claude.ai/share/1849bc86-c0e4-417f-89f6-944ede614160
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(alr4)
+```
+
+Exercise 1
+The Curse of Dimensionality
+Don’t overwork here, this shows why KNN can have problems in high dimensions. The
+math isn’t meant to be complicated, but I won’t grade this very hard.
+When the number of features p is large, there tends to be a deterioration in the performance of KNN and
+other local approaches that perform prediction using only observations that are near the test observation
+for which a prediction must be made. This phenomenon is known as the curse of dimensionality, and
+it ties into the fact that non-parametric approaches often perform poorly when p is large. We will now
+investigate this curse.
+a
+Suppose that we have a set of observations, each with measurements on p = 1 feature, X. We assume
+that X is uniformly (evenly) distributed on [0, 1]. Associated with each observation is a response value.
+Suppose that we wish to predict a test observation’s response using only observations that are within 10%
+of the range of X closest to that test observation. For instance, in order to predict the response for a test
+observation withX = 0.6, we will use observations in the range [0.55, 0.65]. On average, what fraction of
+the available observations will we use to make the prediction?
+
+We will use 10%. The one problem that can come into play with this type of modeling is when messing with the edges of the distribution it can lower the average below 10% because if the point is a centered poin to you can't favor a side + or - to the point because that point would not be centered then.
+
+b
+Now suppose that we have a set of observations, each with measurements on p = 2 features, X1 and X2.
+We assume that (X1, X2) are uniformly distributed on [0, 1]x[0, 1]. We wish to predict a test observation’s
+response using only observations that are within 10% of the range of X1 and within 10% of the range of X2
+closest to that test observation. For instance, in order to predict the response for a test observation with
+X1 = 0.6 and X2 = 0.35, we will use observations in the range [0.55, 0.65] for X1 and in the range [0.3, 0.4]
+for X2. On average, what fraction of the available observations will we use to make the prediction?
+
+It would be 0.01 or 1% of the available observations on average. This is calculated by multiplying the two probabilities 0.1*0.1 to figure out that combined probability.
+
+c
+Now suppose that we have a set of observations on p = 100 features. Again the observations are uniformly
+distributed on each feature, and again each feature ranges in value from 0 to 1. We wish to predict a test
+observation’s response using observations within the 10% of each feature’s range that is closest to that test
+observation. What fraction of the available observations will we use to make the prediction?
+
+It would be 10^-100 of the available observations on average. meaning it is a extremely small fraction of the available observations
+
+d
+Using your answers to parts (a)–(c), argue that a drawback of KNN when p is large is that there are very
+few training observations “near” any given test observation
+
+Using parts (a)–(c), I would say that as (p) gets bigger, KNN becomes less effective because the fraction of available observations becomes microscopic. This is shown in part (c), where the fraction becomes (0.1^{100}). This means that KNN would need to increase the size of the window in order to include a reasonable number of observations. However, doing this undermines the idea of finding nearby observations because the window has to become larger, which makes the observations less close to the center point while the center point stays the same.
+
+Suppose we collect data from a group of students in a statistics class with variables X1 = hours studied,
+X2 = undergrad GPA, and Y = received an A. We fit a logistic regression and produce estimated coeffi-
+cients, beta 0 = -6, beta1 = 0.05, beta 2 = 1.
+a
+Estimate the probability that a student who studies 40 hours and has an undergrad GPA of 3.5 gets an A
+in the class.
+
+-6+0.05(40)+1(3.5) = -0.5 now I need to turn the log-odds into actual probability. 
+```{r}
+# Calculate the propability
+P <- exp(-0.5)/(1+ exp(-0.5))
+print(P)
+```
+So for a student that studies for 40 hours with a GPA of 3.5 has roughly a 37.75% chance of getting an A
+
+b
+How many hours would the student in part (a) need to study to have a 50% chance of getting an A in the class?
+
+-6+0.05(X1)+1(3.5) = 0 you solve this out and you get that X1 equals
+50. So for a student to have a 50% chance of getting a A they need to study for 50 hours.
+
+The fuel2001 data set from the alr4 package gives a description of fuel consumption in 2001 including
+the FuelC or gasoline sold in 1000s of gallons. We will investigate some properties of cross-validation while
+reviewing linear models.
+a
+Load the fuel2001 data set and select the variables FuelC, Pop, and Drivers.
+```{r}
+fuel_sub <- select(fuel2001, FuelC, Pop, Drivers)
+head(fuel_sub)
+```
+
+b
+Investigate the correlation of the three selected variables within the data frame. Which variable is expected
+to produce a better predictive model?
+```{r}
+cor(fuel_sub)
+```
+This shows that the variable with the strongest correlation to FuelC is the Drivers variable so that pushes us to conclude that it would be the best single predictor
+c
+Run cross-validation using n = 34 samples to train and the remaining samples to test. Compare three
+models to predict FuelC: a) using only Pop, b) using only Drivers, c) using both predictors. Display a
+summary result of your cross-validation findings. Which model is preferred? Relate this to the correlation
+analysis above.
+
+```{r}
+set.seed(123)  # for reproducibility
+train_idx <- sample(1:51, 34)
+
+#train data set
+train_data <- fuel_sub[train_idx, ]
+
+#test data set (excluding the train_idx values)
+test_data  <- fuel_sub[-train_idx, ]
+
+#fitting models
+model_pop <- lm(FuelC ~ Pop, data = train_data)
+model_drivers <- lm(FuelC ~ Drivers, data = train_data)
+model_both <- lm(FuelC ~ Pop + Drivers, data = train_data)
+                 
+#predicting using models and test data
+pred_pop <- predict(model_pop, newdata = test_data)
+pred_drivers <- predict(model_drivers, newdata = test_data)
+pred_both <- predict(model_both, newdata = test_data)
+
+MSE_pop <- mean((test_data$FuelC - pred_pop)^2)
+MSE_drivers <- mean((test_data$FuelC - pred_drivers)^2)
+MSE_both <- mean((test_data$FuelC - pred_both)^2)
+
+#Veiw the results
+print(MSE_pop)
+print(MSE_drivers)
+print(MSE_both)
+
+```
+We found in this using cross validation of all models that the lowest error from a model is drivers which aligns with what we found in part b in the correlation testing. Both go to prove that drivers alone is the best predictor for FuelC
+
+d
+Using the preferred model from part (c), we will evaluate how the choice of training and testing sizes can
+impact cross-validation. Run validation by subset using training proportions of 40 to 70% using every 5%.
+Evaluate changes to the mean test set MSE and variance of the test set MSE. Explain what you think is
+an optimal training set proportion.
+```{r}
+proportions <- c(0.40, 0.45, 0.5, 0.55, 0.60, 0.65, 0.7)
+
+results <- data.frame(
+  proportion = proportions,
+  mean_MSE = numeric(7),
+  variance = numeric(7))
+
+for (j in 1:length(proportions)) {
+  
+  p <- proportions[j]
+  n_train <- round(p * 51)
+  MSEs <- numeric(100)
+  
+  for (i in 1:100) {
+    
+    # randomly select training rows
+    train_rows <- sample(1:51, n_train)
+    
+    # create train and test sets
+    train <- fuel_sub[train_rows, ]
+    test <- fuel_sub[-train_rows, ]
+    
+    # fit the model
+    model <- lm(FuelC ~ Drivers, data = train)
+    
+    # make predictions
+    predictions <- predict(model, newdata = test)
+    
+    # calculate MSE
+    MSEs[i] <- mean((test$FuelC - predictions)^2)
+  }
+  
+  # calculate mean and variance of MSE
+  results$mean_MSE[j] <- mean(MSEs)
+  results$variance[j] <- var(MSEs)
+}
+results
+```
+The most optimal training set proportion is 0.45 in my opinion just because the mean_MSE so the error is one of the smallest and the part that really pushes me to think this the variance being the lowest by a decent margin.

@@ -1,0 +1,99 @@
+---
+title: "Assignment 7"
+author: "Beau Hittle"
+date: "2026-10-17"
+output:
+  pdf_document: default
+  html_document: default
+---
+https://claude.ai/share/8855124a-9f7d-4474-9146-d2fdeee5da7c
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(ISLR)
+library(boot)
+```
+
+Produce a simulation of at least 1e5 redraws from a sample of size n = 1000 that shows the percent of
+data retained in a bootstrap sample. For each iteration retain the fraction of original samples retained
+in each bootstrap resample. Produce a histogram of your results. On average, how many of the original
+samples are retained in a bootstrap sample?
+```{r}
+x <- sample(1:1000, 1000, replace = TRUE)
+
+length(x)
+length(unique(x))
+```
+From these results we get 2 different numbers the first number is 1000 which is the total number of values. Then the second number is the number of unique values so basically saying that 628 of those 1000 are unique so only appear once. That 628 number we know is correct because the predicted value which we get by doing 1 - 999/1000 ^1000, which for this model we got 632 for the predicted value which is really close to 628. We then can conlude that 372 values are repeated values that are in the unquie result and that there are 628 unique values which is calulated by removing all duplicate values so say if there is three 5 in the saample unique will only count 5 once.
+
+We will compute the LOOCV test error estimate using our own code. This can be checked with the boot
+package function cv.glm() but be mindful of options within that function (specifically the cost function). I
+believe it is important that we understand how these things work, and coding is the most practical manner
+to look inside the black box.
+a. Load the data Weekly from the ISLR package.
+```{r}
+head(Weekly)
+```
+
+b. Fit a logistic regression model that predicts Direction using Lag1 and Lag2.
+```{r}
+Weekly_glm <- glm(Direction ~ Lag1 + Lag2, data = Weekly, family = binomial)
+summary(Weekly_glm)
+```
+
+c. Remove the first observation from the Weekly data set and fit a new logistic regression model.
+```{r}
+Weekly_modified <- Weekly[-1,]
+Weekly_mod_glm <- glm(Direction ~ Lag1 + Lag2, data = Weekly_modified, family = binomial)
+summary(Weekly_mod_glm)
+```
+
+d. Using the model from c. predict the direction of the first observation. You may use a threshold of
+0.5 for the predicted class probability. Ensure you correctly label your prediction. Was your prediction
+correct?
+```{r}
+predicted_row<- predict.glm(Weekly_mod_glm, newdata = Weekly[1,], type = "response")
+
+print(predicted_row)
+if (predicted_row > 0.5) {
+  print("Predicted Value: Up")
+} else {
+  print("Predicted Value: Down")
+}
+print(paste("true value:", Weekly$Direction[1]))
+
+```
+After running the model it turns our prediction was incorrect as our model predicted Up and the true value was Down
+
+e. Write a for-loop for i = 1 to i = n that repeats c. and d. leaving out each observation sequentially.
+```{r}
+n <- nrow(Weekly)
+outcomes <-rep(0,times = n)
+for(i in 1:n){
+  remaining_data <- Weekly[-i,]
+  leftout_data <- Weekly[i,]
+  
+  Weekly_improved_glm <-glm(Direction ~ Lag1 + Lag2, data = remaining_data, family = binomial)
+  
+  Improved_predicted_row <- predict.glm(Weekly_improved_glm, newdata = leftout_data, type = "response")
+  
+  
+  if (Improved_predicted_row > 0.5) {
+    pred_label <- "Up"
+  } else {
+    pred_label <- "Down"
+  }
+  outcomes[i] <- pred_label != leftout_data$Direction
+}
+
+```
+
+
+f. Determine the LOOCV test error estimate for the prediction of Direction using Lag1 and Lag2
+```{r}
+mean(outcomes)
+table(Weekly$Direction)
+Basic_error_rate <- 484/n
+print(Basic_error_rate)
+```
+So Breaking down both these errors, the first error is from the model we created and is 0.4499541 which basically stands as the probability of getting the prediction wrong. Then the we tested what the error was of basically saying Up for every row and that error was 0.4444 which is a little better than our models error. which goes to show that our model needs improvement on the error it isn't a massive problem because it's only effecting about 6 weeks but that number could change with a different set of weeks.

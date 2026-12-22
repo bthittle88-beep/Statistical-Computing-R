@@ -1,0 +1,251 @@
+---
+title: "Assignment 8"
+author: "Beau Hittle"
+date: "2026-10-24"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(ISLR)
+library(tidyverse)
+```
+https://claude.ai/share/0b29ac02-a3cd-4333-bfc2-e4f11428e61f
+Exercise 1
+ISLR Carseats data
+We will use the Carseats data set to construct a predictive model of total Sales using bootstrap selection.
+In the following question, we will bootstrap the estimated coefficients of our chosen model.
+
+a. Load the data from ISLR and evaluate your predictors. Discuss variable types, correlations, and
+anything you want to note. You can always learn more about the predictors using the vignette, help, or
+the ? command.
+```{r}
+glimpse(Carseats)
+levels(Carseats$ShelveLoc)
+summary(Carseats)
+
+numeric_data <- Carseats %>%
+  select(Sales, CompPrice, Income, Advertising,
+         Population, Price, Age, Education)
+
+cor(numeric_data)
+
+cor(numeric_data)["Sales", ]
+
+```
+Parts I said from my AI discussion about what I noticed in variables.
+-Positive Variables: Income, Advertising, Negative Variables could be competetors, and then the rest can either way I feel
+- Price I feel like depends on a couple things because if you put it at the right cost it can boost sales and make good money but you could either factor. the either way factors I am syaing depend on curcumstances like loctation thats why I said it could go either way
+-So the fct variables/columns are Shelveloc, urban, US everything else is dbl, Shelveloc is a bit different, it's a triple classifier Bad, Medium, Good
+-There is not outlying really good or really bad variables when it come to variables being correlated to one another so we need to do more testing. The ones that are decent that I see are Price and CompPrice have a r=0.58 and then Advertising and population are at r=0.27
+b. Construct a model for the prediction of Sales using all other variables as predictors. Based on your
+analysis above and the resulting model, comment on how you believe the model could be improved.
+```{r}
+lm(Sales ~ ., data = Carseats)
+summary(lm(Sales ~ ., data = Carseats))
+```
+
+I would use compprice income advertising price both the shelvelocs and age. All the other variables have to high of pvalues that dont cross the 0.05 threshold. I would throw them aside and not use them going forward. The one caution I do have about that is that in certain polarizing cases those variables could become useful but it would be rare but has a possibility with bootstrapping. Some other thing going off what we just learned in class incorporating some VIF checks for multicolinearity for a variables
+
+
+c. Fit a backward-stepwise model using step() trained using the entire data set. Comment on how the
+resulting model agrees with our assessment above.
+```{r}
+full_model <- lm(Sales ~ ., data = Carseats)
+
+backward_model <- step(full_model, direction = "backward")
+
+summary(backward_model)
+```
+
+So this step functions results goes to show that we dropped the correct predictors in the last part(part b) removing the parameters: population,Education,Urban and Us and the justification of comparing shows that the models AIC would get worse with the inclusion of these stating that if you changed nothing in the model it would be better than it with it. These aresults are only validated for this sample it could change for others.The added predictors where the same as b aswell: CompPrice, Income, Advertising Price, ShelveLocGood, ShelveLocMedium,and Age      
+
+d. Using code provided in Assignment 6 Solutions PDF, run a bootstrap analysis for parameter inclusion
+based on backward-stepwise selection using BIC. The final inclusion percentage should be based on at least
+1000 bootstrap replicates. Prepare a table with the fraction of time parameters were included.
+```{r}
+set.seed(10) ### same answer
+Coef.Table <- NULL
+trials = 1000
+for(j in 1:trials)
+{
+index <- sample(1:400, 400, replace=TRUE) ### resamples
+Boot.temp <- Carseats %>% slice(index) ### bootstrap dataframe
+### start with all parameter model and evaluate backward selection on bootstrap dataframe
+step.test <- step(lm(Sales ~ ., data=Boot.temp), k = log(dim(Boot.temp)[1]), trace=FALSE)
+### Save the coefficients
+### The code accounts for the chance we may choose different sizes / parameters each time
+ifelse(is.null(Coef.Table),
+Coef.Table <- t(as.data.frame(step.test$coefficients)),
+Coef.Table <- merge(Coef.Table, t(as.data.frame(step.test$coefficients)), all=TRUE)
+)
+}
+
+
+```
+
+```{r}
+dim(Coef.Table)
+head(Coef.Table)
+colnames(Coef.Table)
+
+```
+
+```{r}
+is_missing <- apply(Coef.Table, 2, is.na)
+n_missing  <- apply(is_missing, 2, sum)
+Perc.Incl  <- (trials - n_missing) / trials
+
+Perc.Table <- tibble(
+  Variable = names(Perc.Incl),
+  Fraction = as.numeric(Perc.Incl)
+)
+Perc.Table
+```
+
+So a lot of work was done on this question creating a 1000 bootstraps frm the 400 store sample which made it so that some of the populations used vaiables that were taken out in the original model. Then by a process of using is_missing, n_missing, and Perc.INCL we can find out when and how much of the time each variable is used in the 400 bootstrapped samples. The results reinforced what we kinda knew from the previous question where CompPrice, Income, Advertising Price, ShelveLocGood, ShelveLocMedium,and Age are used in every model then the other ones are used a percentage of the time depending on there population.
+
+e. Based on your work in part d. decide on a final functional form for your model using a threshold of 90% for parameter inclusion (if it is present in more than 90% of the step models, retain it in your final
+model). Provide the final functional form of your chosen model as clearly as possible (written statistical
+notation would be best).
+
+Sales = beta0 + CompPriceX1 + IncomeX2 + AdvertisingX3 + PriceX4 + AgeX5 + ShelvelocGX6 + ShelvelocMX7 + error
+
+Exercise 2
+Using your final chosen model from Exercise 1, complete the following:
+a. Use 10-repeats of 10-fold cross cross-validation to determine a mean test set MSE.
+```{r}
+# 1. Create folds once
+set.seed(10)
+Labels <- vector("list", 10)
+
+for (j in 1:10) {
+  Labels[[j]] <- sample(rep(1:10, times = 40))
+}
+
+MSE.chosen <- matrix(NA, nrow = 10, ncol = 10)
+
+for (j in 1:10){
+  labels <- Labels[[j]]
+  
+  for(i in 1:10){
+    test_rows  <- which(labels == i)    
+    train_rows <- which(labels != i)
+    model <- lm(
+      Sales ~ CompPrice + Income + Advertising +
+        Price + Age + ShelveLoc,
+      data = Carseats[train_rows, ])
+    
+    predictions <- predict(model,newdata = Carseats[test_rows,])
+    
+    MSE.chosen[j,i] <- mean((Carseats$Sales[test_rows] - predictions)^2)
+    }
+    
+}
+
+mean(MSE.chosen) 
+```
+
+b. For a standpoint on how well your bootstrap selected model performs, repeat the same 10-repeats of
+10-fold cross-validation using the full model.
+```{r}
+MSE.full <- matrix(NA, nrow = 10, ncol = 10)
+
+for (j in 1:10){
+  
+  labels <- Labels[[j]]
+  
+  for(i in 1:10){
+    test_rows  <- which(labels == i)    
+    train_rows <- which(labels != i)
+    model <- lm(
+      Sales ~ ., data = Carseats[train_rows,])
+    
+    predictions <- predict(model,newdata = Carseats[test_rows,])
+    
+    MSE.full[j,i] <- mean((Carseats$Sales[test_rows] - predictions)^2)
+    }
+    
+}
+
+
+```
+
+c. Compare your final chosen model to the full model basing comparisons on K-fold CV test-set MSE.
+Discuss what properties have been improved by building the model in this way
+```{r}
+sqrt(mean(MSE.chosen)); sqrt(mean(MSE.full))        
+
+rep_diff <- rowMeans(MSE.full) - rowMeans(MSE.chosen)  
+mean(rep_diff); sd(rep_diff); range(rep_diff)
+```
+
+This goes to show the chosen model is better (by a tiny margin) because of multiple factors, The first and most prominent is the MSE is 0.0115 lower than the full, that is a cause of simplicity due to the fact that the chosen model has less coefficients also causing easier interpretation. The full model because of having all those coefficients it can cause over fitting which is not what we want.
+
+Exercise 3
+Using your final chosen model from Exercise 1, complete the following:
+
+a. Produce code that will create at least 1e4 bootstrap estimates of your final model chosen in Exercise
+
+1. Your code must save the coefficients from each of the different models estimated.
+```{r}
+set.seed(10)
+boot.coefs <- matrix(NA,nrow = 10000, ncol = 8)
+for(j in 1:10000)
+{
+  index <- sample(1:400,400, replace = TRUE)
+  Boot.temp <- Carseats %>% slice (index)
+  model <- lm(Sales ~ CompPrice + Income + Advertising +
+        Price + Age + ShelveLoc,
+      data = Boot.temp)
+  boot.coefs[j,] <- model$coefficients
+}
+
+
+```
+
+```{r}
+colnames(boot.coefs) <- names(coef(model)) 
+colnames(boot.coefs)
+sum(is.na(boot.coefs))
+
+```
+
+b. Produce a single graphic that displays a histogram for each coefficient. The graph should be clear, well
+labelled, and large enough to see and read.
+```{r}
+ci_df <- apply(boot.coefs, 2, quantile, probs = c(0.025, 0.975)) %>%
+  t() %>% as.data.frame() %>% tibble::rownames_to_column("name")
+
+boot.coefs %>%
+  as.data.frame() %>%
+  pivot_longer(everything()) %>%
+  ggplot(aes(value)) +
+  geom_histogram(bins = 30) +
+  geom_vline(data = ci_df, aes(xintercept = `2.5%`), color = "red", linetype = "dashed") +
+  geom_vline(data = ci_df, aes(xintercept = `97.5%`), color = "red", linetype = "dashed") +
+  facet_wrap(~ name, scales = "free") +
+  labs(title = "Bootstrap Distributions of Model Coefficients (10,000 resamples)",
+       x = "Coefficient estimate", y = "Count")
+
+```
+
+c. Generate a quantile-based 95% confidence interval using the results from part (a).
+```{r}
+apply(boot.coefs, 2, quantile, probs = c(0.025,0.975), na.rm = TRUE)
+```
+With these results we can identify a couple things one being none include 0 whcih is good becsause no histagram has 0 involved in it. Another thing is the intercept has the largest interval probably because it is involved in every model and has the most flexibility in its value. 
+
+d. Output a final “bagged” model using the mean of all bootstrap estimates for all coefficients in your
+model. Write out the model in as much detail as possible, using proper statistical notation.
+```{r}
+bagged.coefs <- colMeans(boot.coefs, na.rm = TRUE)
+round(bagged.coefs, 4)
+```
+Sales = 5.4747 + 0.0926xCompPrice + 0.0158xIncome + 0.1160xAdvertising - 0.0953xPrice - 0.0461xAge + 4.8347xShelvelocGood + 1.9521xShelveLocMedium + Error
+
+For a Bad Shelveloc both ShelvelocGood and ShelvelocMedium are both equal 0
+
+Somethings I noticed is that for this model Bagging does very little compared to the OLS fit as that fit was 5.4752 and the bagging was 5.4747 which is better technically but by a very small margin

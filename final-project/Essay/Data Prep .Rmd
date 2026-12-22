@@ -1,0 +1,687 @@
+---
+title: "Data Prep"
+output: html_document
+date: "2026-12-01"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(tidyverse)
+library(tinytex)
+
+# Load the datasets
+train <- read_csv("../Data/train.csv")
+test <- read_csv("../Data/test.csv")
+parks <- read_csv("../Data/park_dimensions.csv")
+```
+
+Examine launch speed
+```{r}
+# Summary statistics for launch speed
+train %>%
+  summarise(
+    Mean = mean(launch_speed, na.rm = TRUE),
+    Median = median(launch_speed, na.rm = TRUE),
+    SD = sd(launch_speed, na.rm = TRUE),
+    Minimum = min(launch_speed, na.rm = TRUE),
+    Maximum = max(launch_speed, na.rm = TRUE)
+  )
+
+# Distribution of launch speed
+ggplot(train, aes(x = launch_speed)) +
+  geom_histogram(binwidth = 5, fill = "steelblue",
+                 color = "white") +
+  labs(
+    title = "Distribution of Exit Velocity",
+    x = "Exit Velocity (MPH)",
+    y = "Number of Batted Balls"
+  ) +
+  theme_minimal()
+
+# Launch speed by home-run outcome
+ggplot(train, aes(x = factor(is_home_run),
+                  y = launch_speed)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Exit Velocity by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Exit Velocity (MPH)"
+  ) +
+  theme_minimal()
+```
+What stands out:
+- Average exit velocity is approximately 88 MPH.
+- The median is slightly higher than the mean.
+- The large standard deviation indicates considerable variation in exit velocity.
+- The lower end of the distribution contains some very weakly hit balls.
+
+Histogram breakdown
+- Observations are from 75 to 105 MPH
+- The highest concentration is 85-100 MPH
+- There is a sever tail the lower the Exit Velocity goes
+- then theres somewhat of a cieling around 110 MPH
+
+Box Plot breakdown
+- Non homeruns have a median exit velocity of around 90 MPH
+- Homeruns have a median exit Velocity of around 105 MPH
+- The homerun exit velocity's are very concentrated
+- Non homeruns have  more variation and many low-velocity outliers
+
+**### Exit Velocity Analysis
+
+Exit velocity was examined to understand its distribution and relationship with home-run outcomes. The overall mean exit velocity was approximately 88.04 MPH, with a median of 90.9 MPH and a standard deviation of 14.79 MPH. The histogram showed that most batted balls had exit velocities between approximately 75 and 105 MPH, with the highest concentration occurring around 90–100 MPH.
+
+A comparison of exit velocity by home-run outcome revealed a noticeable difference between the two groups. Home runs generally had higher exit velocities, with a median around 104 MPH compared to approximately 90 MPH for non-home runs. This separation suggests that exit velocity may be an important predictor of home-run outcomes and should be included in the predictive modeling process.
+
+Examine Launch Angle
+```{r}
+train %>%
+  summarise(
+    Mean = mean(launch_angle, na.rm = TRUE),
+    Median = median(launch_angle, na.rm = TRUE),
+    SD = sd(launch_angle, na.rm = TRUE),
+    Minimum = min(launch_angle, na.rm = TRUE),
+    Maximum = max(launch_angle, na.rm = TRUE)
+  )
+ggplot(train, aes(x = launch_angle)) +
+  geom_histogram(
+    binwidth = 5,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  labs(
+    title = "Distribution of Launch Angle",
+    x = "Launch Angle (Degrees)",
+    y = "Number of Batted Balls"
+  ) +
+  theme_minimal()
+
+ggplot(train, aes(
+  x = factor(is_home_run),
+  y = launch_angle
+)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Launch Angle by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Launch Angle (Degrees)"
+  ) +
+  theme_minimal()
+```
+
+What stands out:
+- The average launch angle is approximately 12.5 degrees.
+- The median is 13 degrees.
+- The large standard deviation shows considerable variation in batted-ball trajectories.
+- The dataset includes both steep downward contact and high-angle contact.
+
+Histogram Breakdown
+- High concentration between 10 - 20 degrees
+- Most observations are between -10 and 40 degrees
+- There are fewer observations at extremely negative or positive angles
+- The distribution covers nearly the entire possible launch-angle range.
+
+Boxplot breakdown
+- Non-home runs have a median around 10°–12°.
+- Home runs have a median around 28°–30°.
+- Home-run launch angles are concentrated in a much narrower range.
+- Non-home runs have much greater variation, including many negative launch angles.
+
+### Launch Angle Analysis
+
+** Launch angle was examined to understand how the trajectory of a batted ball relates to home-run outcomes. The overall mean launch angle was approximately 12.48 degrees, with a median of 13 degrees and a standard deviation of 28.89 degrees. The histogram showed that most batted balls had launch angles between approximately 0 and 30 degrees, with the highest concentration occurring around 10–20 degrees.
+
+A comparison of launch angles by home-run outcome revealed a noticeable difference between the two groups. Home runs generally had higher launch angles, with a median around 28–30 degrees compared to approximately 10–12 degrees for non-home runs. Home-run launch angles were also concentrated within a narrower range. These findings suggest that launch angle is an important predictor of home-run outcomes and should be included in the predictive modeling process.
+
+
+Combine exit velocity and launch angle
+```{r}
+# Compare launch speed and launch angle
+# by home-run outcome
+
+ggplot() +
+  geom_point(
+    data = train %>%
+      filter(is_home_run == 0,
+             !is.na(launch_speed),
+             !is.na(launch_angle)),
+    aes(x = launch_speed, y = launch_angle),
+    color = "gray50",
+    alpha = 0.15
+  ) +
+  geom_point(
+    data = train %>%
+      filter(is_home_run == 1,
+             !is.na(launch_speed),
+             !is.na(launch_angle)),
+    aes(x = launch_speed, y = launch_angle),
+    color = "red",
+    alpha = 0.6
+  ) +
+  labs(
+    title = "Exit Velocity and Launch Angle by Home Run Outcome",
+    x = "Exit Velocity (MPH)",
+    y = "Launch Angle (Degrees)",
+    caption = "Gray = Non-home run | Red = Home run"
+  ) +
+  theme_minimal()
+
+```
+- Exit velocity: Most home runs are concentrated around 95–110 MPH.
+- Launch angle: Most home runs appear between approximately 20° and 40°.
+- Clustering: The red observations form a relatively tight cluster compared with the much wider distribution of non-home runs.
+- Overlap: There are non-home runs within the same region as home runs, meaning high exit velocity and launch angle do not guarantee a home run.
+
+**### Relationship Between Exit Velocity and Launch Angle
+
+Exit velocity and launch angle were examined together to identify combinations of batted-ball characteristics associated with home-run outcomes. The scatterplot revealed that home runs were concentrated within a relatively narrow range of higher exit velocities and launch angles. Most home-run observations appeared between approximately 95 and 110 MPH in exit velocity and 20 to 40 degrees in launch angle.
+
+In comparison, non-home-run observations were distributed across a much wider range of both variables. Although home runs were concentrated in a specific region, some non-home runs also appeared within that same region. This suggests that exit velocity and launch angle are important predictors, but neither variable nor their combination alone completely determines whether a ball becomes a home run. These findings support including both variables in the predictive models.
+
+Pitch velocity
+```{r}
+train %>%
+  summarise(
+    Mean = mean(pitch_mph, na.rm = TRUE),
+    Median = median(pitch_mph, na.rm = TRUE),
+    SD = sd(pitch_mph, na.rm = TRUE),
+    Minimum = min(pitch_mph, na.rm = TRUE),
+    Maximum = max(pitch_mph, na.rm = TRUE)
+  )
+
+ggplot(train, aes(x = pitch_mph)) +
+  geom_histogram(
+    binwidth = 2,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  labs(
+    title = "Distribution of Pitch Velocity",
+    x = "Pitch Velocity (MPH)",
+    y = "Number of Pitches"
+  ) +
+  theme_minimal()
+
+ggplot(train, aes(
+  x = factor(is_home_run),
+  y = pitch_mph
+)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Pitch Velocity by Home Run Outcome",
+    x = "Home Run (0 = No, 1 = Yes)",
+    y = "Pitch Velocity (MPH)"
+  ) +
+  theme_minimal()
+```
+- Average pitch velocity is approximately 88.86 MPH.
+- Most pitches fall between approximately 80 and 97 MPH.
+- The standard deviation is relatively small compared with exit velocity.
+- Pitch velocity has a fairly concentrated distribution.
+
+
+Histogram breakdown
+- The highest concentration is around 92–95 MPH.
+- Most pitches fall between 80 and 97 MPH.
+- Very few pitches are below 75 or above 100 MPH.
+- The distribution is concentrated toward the higher end of the range.
+
+Boxplot breakdown
+- Non-home runs have a median pitch velocity around 90 MPH.
+- Home runs have a median around 90–91 MPH.
+- The middle 50% of both groups is very similar.
+- There is substantial overlap between the distributions.
+
+**### Pitch Velocity Analysis
+
+Pitch velocity was examined to determine whether the speed of a pitch was associated with home-run outcomes. The overall mean pitch velocity was approximately 88.86 MPH, with a median of 89.7 MPH and a standard deviation of 5.92 MPH. The histogram showed that most pitches fell between approximately 80 and 97 MPH, with the highest concentration occurring around 92–95 MPH.
+
+A comparison of pitch velocity by home-run outcome revealed considerable overlap between the two groups. The median pitch velocity was approximately 90 MPH for non-home runs and 90–91 MPH for home runs. Unlike exit velocity and launch angle, pitch velocity did not show a substantial separation between home-run and non-home-run observations. This suggests that pitch velocity may have a less direct relationship with home-run outcomes, although it may still provide useful information when combined with other predictive variables.
+
+Batted-ball type
+```{r}
+# Count batted-ball types
+train %>%
+  count(bb_type, sort = TRUE)
+
+# Home-run percentage by batted-ball type
+train %>%
+  group_by(bb_type) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = round(
+      mean(is_home_run) * 100, 2
+    )
+  )
+```
+What this shows
+- Fly balls: 13.83% result in home runs, the highest of all four categories.
+- Line drives: 8.49% result in home runs.
+- Ground balls: No home runs were recorded.
+- Popups: No home runs were recorded.
+- Missing values: Only six observations have missing batted-ball classifications.
+
+** Batted-Ball Type Analysis
+
+Batted-ball type was examined to determine whether certain types of contact were more frequently associated with home runs. Fly balls had the highest home-run percentage at 13.83%, followed by line drives at 8.49%. Ground balls and popups had no recorded home runs in the dataset. Additionally, only six observations had missing batted-ball classifications.
+
+These results indicate that batted-ball type is strongly associated with home-run outcomes. Fly balls and line drives accounted for all 2,447 home runs in the training dataset. This finding supports the importance of launch angle and contact trajectory when examining home-run probability. Batted-ball type may also provide useful information as a predictor in future models.
+
+Ballpark Dimensions
+```{r}
+# Examine ballpark identifiers
+train %>%
+  count(park, sort = TRUE)
+
+# Check number of unique ballparks
+n_distinct(train$park)
+```
+
+### Ballpark Distribution
+
+The training dataset contains observations from 30 different ballparks, with a total of 46,244 observations. The number of observations per ballpark ranged from 1,282 to 2,007. Park 13 contained the most observations, while Park 5 contained the fewest. Overall, the observations were distributed relatively consistently across the ballparks, allowing the analysis to incorporate data from multiple stadium environments.
+
+Next examine Demensions
+```{r}
+# Display park dimension column names
+names(parks)
+
+# Display the park dimensions dataset
+head(parks)
+
+# Check number of parks
+nrow(parks)
+```
+
+
+## First Analysis
+Calculate Homerun percentage by ballpark
+```{r}
+# Calculate home-run percentage by ballpark
+
+park_hr <- train %>%
+  group_by(park) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = round(
+      mean(is_home_run) * 100, 2
+    )
+  ) %>%
+  left_join(parks, by = "park")
+
+# Display results
+park_hr %>%
+  select(
+    park, NAME, Total, Home_Runs,
+    HR_Percentage
+  ) %>%
+  arrange(desc(HR_Percentage))
+```
+Stand outs
+1. Great American Ballpark stands out.
+
+Its home-run percentage is 8.35%, substantially higher than the overall dataset rate of 5.29%.
+
+2. Some ballparks have noticeably lower home-run rates.
+
+RingCentral Coliseum and Marlins Park both have rates of 4.16%.
+
+3. The difference is meaningful descriptively.
+
+Great American Ballpark's home-run rate is approximately twice that of the two lowest-rate stadiums.
+However, we shouldn't conclude that stadium dimensions alone explain these differences. The hitters, pitches, and contact characteristics also vary between parks.
+
+### Home-Run Percentage by Ballpark
+
+Home-run percentages were calculated across all 30 ballparks to examine differences in home-run frequency between stadiums. Great American Ballpark had the highest home-run percentage at 8.35%, followed by New Yankee Stadium at 7.10%. RingCentral Coliseum and Marlins Park had the lowest percentages, both at 4.16%. The overall home-run percentage across the dataset was 5.29%.
+
+These results demonstrate that home-run rates vary across ballparks. The differences suggest that stadium characteristics may provide useful information when predicting home-run outcomes. However, these differences may also reflect variations in hitters and batted-ball characteristics across stadiums. Further analysis of physical ballpark dimensions will help investigate these relationships.
+
+
+Analysis 2: Connect home run rate with park dimensions
+```{r}
+parks %>%
+  summarise(
+    Mean_LF = mean(LF_Dim, na.rm = TRUE),
+    Mean_CF = mean(CF_Dim, na.rm = TRUE),
+    Mean_RF = mean(RF_Dim, na.rm = TRUE),
+    Mean_LF_W = mean(LF_W, na.rm = TRUE),
+    Mean_CF_W = mean(CF_W, na.rm = TRUE),
+    Mean_RF_W = mean(RF_W, na.rm = TRUE)
+  )
+```
+- Center field averages approximately 403 feet.
+- Right field is slightly shorter than left field on average.
+- Right-field walls are slightly taller on average.
+- There is variation in both outfield distances and wall heights that we can investigate.
+
+
+Analysis 3 Connect dimensions to home-run rates
+```{r}
+# Left Field Distance
+ggplot(park_hr, aes(x = LF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Left-Field Distance vs. Home-Run Percentage",
+    x = "Left-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# Center Field Distance
+ggplot(park_hr, aes(x = CF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Center-Field Distance vs. Home-Run Percentage",
+    x = "Center-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# Right Field Distance
+ggplot(park_hr, aes(x = RF_Dim, y = HR_Percentage)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Right-Field Distance vs. Home-Run Percentage",
+    x = "Right-Field Distance (Feet)",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal()
+
+# correlations between the dimensions and home-run percentages.
+park_hr %>%
+  summarise(
+    LF_Correlation = cor(LF_Dim, HR_Percentage),
+    CF_Correlation = cor(CF_Dim, HR_Percentage),
+    RF_Correlation = cor(RF_Dim, HR_Percentage)
+  )
+park_hr %>%
+  summarise(
+    LF_W_Correlation = cor(LF_W, HR_Percentage),
+    CF_W_Correlation = cor(CF_W, HR_Percentage),
+    RF_W_Correlation = cor(RF_W, HR_Percentage)
+  )
+parks %>%
+  count(Cover)
+```
+Correlation results
+- Park dimension	Correlation with HR %	Interpretation
+- Left-field distance	-0.267	Weak negative relationship
+- Center-field distance	-0.132	Very weak negative relationship
+- Right-field distance	-0.217	Weak negative relationship
+
+What the scatterplots tell us
+- Left field: There is a slight downward trend, but the points are widely scattered. A few parks have noticeably higher HR percentages than the rest.
+- Center field: The trend is nearly flat. Center-field distance does not appear to explain much of the variation in HR percentage.
+- Right field: There is also a slight downward trend, with considerable variation between parks.
+
+The relationship between outfield dimensions and home-run percentage was examined using scatterplots and correlation coefficients. All three outfield distances showed weak negative correlations with home-run percentage. Left-field distance had the strongest relationship (r = -0.267), followed by right-field distance (r = -0.217) and center-field distance (r = -0.132). These results suggest that parks with longer outfield dimensions may have slightly lower home-run percentages, although the relationships are weak. The scatterplots also show considerable variation between parks, indicating that outfield distance alone does not explain much of the difference in home-run percentages.
+
+Compare HR percentage by roof coverage
+```{r}
+park_hr %>%
+  group_by(Cover) %>%
+  summarise(
+    Number_of_Parks = n(),
+    Average_HR_Percentage = mean(HR_Percentage),
+    Median_HR_Percentage = median(HR_Percentage),
+    SD_HR_Percentage = sd(HR_Percentage)
+  )
+
+ggplot(park_hr, aes(x = Cover, y = HR_Percentage, fill = Cover)) +
+  geom_boxplot() +
+  geom_jitter(width = 0.15, alpha = 0.7) +
+  labs(
+    title = "Home-Run Percentage by Park Roof Coverage",
+    x = "Roof Coverage",
+    y = "Home-Run Percentage"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+- Outdoor: Highest average HR percentage at 5.39%, with the most variation between parks.
+- Roof: Lowest average at 4.87%, with less variation.
+- Dome: Only one park, so we cannot generalize from this category.
+
+**The relationship between park roof coverage and home-run percentage was examined by comparing average home-run percentages across three categories: Dome, Outdoor, and Roof. Outdoor parks had the highest average home-run percentage at 5.39%, followed by Dome parks at 5.65% and Roof parks at 4.87%. The Dome category contained only one park, making it difficult to draw meaningful conclusions about that group. Outdoor parks also showed greater variation in home-run percentage, while parks with roofs had a smaller spread. These results suggest that roof coverage may be associated with differences in home-run percentages, although additional factors likely contribute to these differences.
+
+
+Batter Handness Ballpark interaction
+```{r}
+train %>%
+  group_by(is_batter_lefty) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = mean(is_home_run) * 100
+  )
+```
+
+What this tells us
+There is a difference in home-run rates between the two groups. This could be useful for the project because batter handedness may interact with park dimensions.
+
+For example:
+- Left-handed hitters may benefit from certain right-field dimensions.
+- Right-handed hitters may benefit from certain left-field dimensions.
+- The effect of park dimensions may depend on which side of the plate a batter hits from.
+
+Compare handedness by park
+```{r}
+train %>%
+  group_by(park, is_batter_lefty) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = mean(is_home_run) * 100,
+    .groups = "drop"
+  )
+```
+Stand out
+
+Using 0 = right-handed and 1 = left-handed:
+- Great American Ball Park (Park 5): Left-handed batters had a higher HR percentage (8.78% vs. 7.87%).
+- Guarantee Rate Field (Park 8): Right-handed batters had a much higher percentage (7.60% vs. 3.87%).
+- Comerica Park (Park 9): Right-handed batters had a higher percentage (5.69% vs. 3.20%).
+- Angel Stadium (Park 12): Left-handed batters had a higher percentage (7.54% vs. 5.11%).
+- New Yankee Stadium (Park 18): Right-handed batters had a higher percentage (8.01% vs. 5.40%).
+
+There are parks where the difference is small, too. For example, Park 21 has rates of 4.29% and 4.45%.
+
+This suggests that batter handedness and park characteristics may interact.For example, a ballpark's left-field and right-field dimensions could affect left- and right-handed batters differently. The overall handedness comparison hides some of these park-level differences.However, we should be cautious: some park/handedness groups have fewer observations than others, and these percentages can vary due to sampling.
+
+Visualize comparison
+```{r}
+handedness_park <- train %>%
+  group_by(park, is_batter_lefty) %>%
+  summarise(
+    HR_Percentage = mean(is_home_run) * 100,
+    .groups = "drop"
+  )
+
+ggplot(handedness_park,
+       aes(x = factor(park),
+           y = HR_Percentage,
+           fill = factor(is_batter_lefty))) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Home-Run Percentage by Park and Batter Handedness",
+    x = "Park",
+    y = "Home-Run Percentage",
+    fill = "Batter Handedness",
+    caption = "0 = Right-handed, 1 = Left-handed"
+  ) +
+  theme_minimal()
+```
+Stand out
+- Parks 5, 12, and 24: Left-handed batters have higher HR percentages.
+- Parks 8, 9, 11, 14, 16, and 18: Right-handed batters have noticeably higher HR percentages.
+- Parks 0, 2, 6, and 21: The differences are relatively small.
+- Park 5: Both groups have relatively high HR percentages compared with most other parks.
+The biggest takeaway is that neither handedness consistently has the advantage across all 30 park
+
+I think this batter_lefty could interact with park dimensions
+
+
+Pitch Type 
+```{r}
+train %>%
+  group_by(pitch_name) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    HR_Percentage = mean(is_home_run) * 100
+  ) %>%
+  arrange(desc(HR_Percentage))
+```
+Stands out
+- 4-Seam Fastballs: Highest HR percentage at 6.71%, and also the largest sample.
+- Sliders: Second-highest at 5.18%.
+- Sinkers: Relatively low at 4.03%.
+- Forkballs: Only two observations, so the 0% rate is not meaningful.
+
+## Report-ready paragraph
+Home-run percentages were examined across different pitch types to identify potential relationships between pitch selection and home-run outcomes. Four-seam fastballs had the highest home-run percentage at 6.71%, followed by sliders at 5.18%, cutters at 5.11%, and curveballs at 5.10%. Sinkers had a lower home-run percentage of 4.03%. Forkballs had no recorded home runs, although only two observations were available. These results suggest that pitch type may provide useful information for predicting home runs, although differences in sample sizes and other variables should be considered.
+
+Join park dimensions
+```{r}
+train_model <- train %>%
+  left_join(parks, by = "park")
+
+#
+train_model %>%
+  summarise(
+    Total_Rows = n(),
+    Missing_LF_Dim = sum(is.na(LF_Dim)),
+    Missing_CF_Dim = sum(is.na(CF_Dim)),
+    Missing_RF_Dim = sum(is.na(RF_Dim))
+  )
+```
+
+Check missing values
+```{r}
+train_model %>%
+  summarise(
+    across(
+      everything(),
+      ~ sum(is.na(.))
+    )
+  )
+
+train_model %>%
+  summarise(
+    Missing_Pitch = sum(is.na(pitch_mph)),
+    Missing_Launch_Speed = sum(is.na(launch_speed)),
+    Missing_Launch_Angle = sum(is.na(launch_angle)),
+    All_Three_Missing = sum(
+      is.na(pitch_mph) &
+      is.na(launch_speed) &
+      is.na(launch_angle)
+    ),
+    At_Least_One_Missing = sum(
+      is.na(pitch_mph) |
+      is.na(launch_speed) |
+      is.na(launch_angle)
+    )
+  )
+```
+
+Clean data set
+```{r}
+train_clean <- train_model %>%
+  filter(
+    !(is.na(launch_speed) & is.na(launch_angle))
+  )
+dim(train_clean)
+
+train_clean %>%
+  summarise(
+    Missing_Launch_Speed = sum(is.na(launch_speed)),
+    Missing_Launch_Angle = sum(is.na(launch_angle)),
+    Missing_Pitch = sum(is.na(pitch_mph))
+  )
+
+train_clean %>%
+  count(bb_type, sort = TRUE)
+train_clean %>%
+  count(pitch_name, sort = TRUE)
+train_clean %>%
+  count(Cover, sort = TRUE)
+
+train_clean <- train_clean %>%
+  filter(!is.na(bb_type)) %>%
+  mutate(
+    pitch_name = if_else(
+      pitch_name == "Forkball",
+      "Other",
+      pitch_name
+    )
+  )
+dim(train_clean)
+train_clean %>%
+  count(pitch_name)
+```
+Clean the Testing set
+```{r}
+test_clean <- test %>%
+  left_join(parks, by = "park") %>%
+  filter(
+    !(is.na(launch_speed) & is.na(launch_angle)),
+    !is.na(bb_type)
+  ) %>%
+  mutate(
+    pitch_name = if_else(
+      pitch_name == "Forkball",
+      "Other",
+      pitch_name
+    )
+  )
+
+dim(test_clean)
+
+test_clean %>%
+  summarise(
+    Missing_Launch_Speed = sum(is.na(launch_speed)),
+    Missing_Launch_Angle = sum(is.na(launch_angle)),
+    Missing_Pitch = sum(is.na(pitch_mph)),
+    Missing_Park_Dimensions = sum(is.na(LF_Dim))
+  )
+```
+We created multiple datasets to keep the original data unchanged while preparing separate versions for cleaning, analysis, and modeling. The original train dataset contains our labeled training observations, while train_clean contains the cleaned data after removing observations missing both launch speed and launch angle and making other adjustments. We also joined the park dimensions to both the training and testing datasets so that ballpark characteristics could be included as predictors.
+
+
+
+
+
+
+
+```{r save-project-data}
+saveRDS(
+  list(
+    train = train,
+    train_clean = train_clean,
+    test_clean = test_clean
+  ),
+  file = file.path(getwd(), "project_data.rds")
+)
+```
+
+
+
+
+
+
+
+
+
+
+

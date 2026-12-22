@@ -1,0 +1,140 @@
+---
+title: "Assignment_1_STA478"
+author: "Beau Hittle"
+date: "2026-08-29"
+output:
+  pdf_document: default
+  html_document: default
+---
+Socratic AI: https://chatgpt.com/share/6a95faf8-1ec4-83e8-9478-13cfaf8a761d
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(MASS)
+library(tidyverse)
+library(ggplot2)
+```
+Exercise 1 — Loading Data and Creating Factors
+Use the data file compstats1.RData provided in the Canvas portal to solve the following questions
+
+A)Loading the Data
+Load the data using the R load() command.
+```{r}
+load("compstats1.RData")
+
+ls()
+```
+B) Creating a Minor/Adult Factor
+Using the age vector, create a factor with two levels:
+• Minor
+• Adult
+An observation is an Adult when age is greater than or equal to 18. The factor must have Minor as its
+first level and Adult as its second level.
+```{r}
+ages
+
+ages >= 18
+```
+```{r}
+?factor
+```
+
+```{r}
+factor(ages >= 18, levels = c(FALSE, TRUE), labels = c("Minor", "Adult"))
+```
+Summary Exercise 1
+That there is a purpose for levels to help create a baseline for data and with that there is a need for factoring your data so that your categorical variables aren't just true false or 1 and 0's its so you can comprehend them while reading your data. Also factors let R know that the values represent categories with a defined set of levels.
+
+
+Exercise 2 _Filtering and Grouped Summaries
+Use the ChickWeight data set found in base R. The data contain weights for chicks receiving four
+different diets
+
+A. Load the Data
+Load ChickWeight using the appropriate R command
+```{r}
+data(ChickWeight)
+str(ChickWeight)
+```
+B. Selecting Observations
+Create a data set containing only observations from days 10 and 20
+```{r}
+ChickWeight[ChickWeight$Time == 10  |  ChickWeight$Time == 20,]
+
+Time_10_or_20_CW <-ChickWeight[ChickWeight$Time == 10 | ChickWeight$Time == 20,]
+
+unique(Time_10_or_20_CW$Time)
+```
+
+C. Calculating Summaries
+Calculate the mean and standard deviation for each diet on days 10 and 20
+```{r}
+aggregate(Time_10_or_20_CW$weight, list(Time_10_or_20_CW$Time,Time_10_or_20_CW$Diet), mean)
+
+aggregate(Time_10_or_20_CW$weight, list(Time_10_or_20_CW$Time,Time_10_or_20_CW$Diet), sd)
+```
+Summary:I reviewed and learned how to modify data sets and filter them to find specific observations. I learned how to use the aggregate function to calculate summary  values(in this case the mean or sd) within each possible combination of groups.
+
+Exercise 4 — Exploring Statistical Graphics
+Use the birthwt data set from the MASS package. This exercise explores how a graph is constructed by
+progressively adding layers and changing the representation of the data. You should understand what
+each piece of the code contributes to the graph
+
+A. Preparing the Data
+Load the MASS package and examine the birthwt data. Identify the variables representing birthweight,
+race, and smoking status. Create appropriately labeled factors for race and smoking status
+```{r}
+str(birthwt)
+unique(birthwt$race)
+unique(birthwt$smoke)
+table(birthwt$smoke)
+
+smoke_levels <- factor(birthwt$smoke, levels = c(0,1), labels = c("did not smoke", "smoked"))
+race_levels <- factor(birthwt$race, levels = c(1,2,3), labels = c("White", "Black", "Other"))
+
+table(smoke_levels)
+table(race_levels)
+```
+B. Basic Histogram
+Create a histogram of birthweight using ggplot()
+```{r}
+ggplot(birthwt, aes(x= bwt)) + geom_histogram()
+
+```
+
+C. Faceting by Smoking Status
+Create faceted graphs for mothers who smoked and did not smoke. Smoking status should varie
+horizontally and race vertically
+```{r}
+birthwt$smoke <- smoke_levels
+birthwt$race <- race_levels
+ggplot(birthwt, aes(x= bwt)) + geom_histogram() + facet_grid(race ~ smoke)
+```
+
+D. Adding Race
+Modify the graph so that smoking status varies vertically and race varies horizontally. Do you have a
+preference
+```{r}
+ggplot(birthwt, aes(x= bwt)) + geom_histogram() + facet_grid(smoke ~ race)
+```
+I personally like the 3x2 over the 2x3 it comes out a little cleaner and the numbers on the x-axis don't get super bunched up.
+
+E. Histogram Density
+Return to the graph comparing smoking status and birthrate. Modify the graph to be density curves
+rather than count.
+```{r}
+ggplot(birthwt, aes(x= bwt, y= after_stat(density))) + geom_histogram()
+```
+F. Adding a Density Curve
+Create a version of the graph that has estimated density curves overlaying histograms.
+```{r}
+ggplot(birthwt, aes(x= bwt, y= after_stat(density))) + geom_histogram()+geom_density()
+```
+G. Improving the Appearance
+Change the histogram appearance by changing the fill and outline states. Explain why graphical choices
+such as fill and outline can affect readability
+```{r}
+ggplot(birthwt, aes(x= bwt, y= after_stat(density))) + geom_histogram(fill = "red", color = "blue")+geom_density()
+```
+In this exercise, I think I learned and reviewed graphing techniques and how to incorporate different graph functions to create different visuals that can help gather and understand information from the data.
+

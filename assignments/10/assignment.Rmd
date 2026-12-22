@@ -1,0 +1,475 @@
+---
+title: "Assignment 10"
+author: "Beau Hittle"
+date: "2026-11-09"
+output:
+  pdf_document: default
+  html_document: default
+---
+https://claude.ai/share/1f3fbb12-ba21-4cd2-ac2e-eba571835db8
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(glmnet)
+library(mvtnorm)
+```
+
+1.Data-generating functions
+```{r}
+genData <- function(n, beta) {
+  p <- length(beta)
+  sigma <- diag(1, p)
+  x <- matrix(rmvnorm(n, rep(0, p), sigma), nrow = n, ncol = p)
+  y <- as.numeric(rnorm(n, x %*% beta, 2))
+  return(list(x = x, y = y))
+}
+genData.correlated <- function(n, beta, rho) {
+  p <- length(beta)
+  sigma <- c(1, rho^(1:(p - 1)))
+  sigma <- toeplitz(sigma)
+  x <- matrix(rmvnorm(n, rep(0, p), sigma), nrow = n, ncol = p)
+  y <- as.numeric(rnorm(n, x %*% beta, 2))
+  return(list(x = x, y = y))
+}
+```
+2.Model-estimation functions
+```{r}
+LASSO.estimator <- function(Data) {
+LASSO.cv <- cv.glmnet(Data$x, Data$y, alpha = 1)
+return(as.numeric(coef(LASSO.cv, s = "lambda.min"))[-1])
+}
+LS.estimator <- function(Data) {
+# Fit least squares using lm().
+  LS.fit <- lm(Data$y ~ Data$x)
+# Return the estimated coefficients, excluding the intercept.
+  return(as.numeric(coef(LS.fit))[-1])
+}
+RIDGE.estimator <- function(Data) {
+# Use cv.glmnet() with alpha = 0.
+  Ridge.cv <- cv.glmnet(Data$x, Data$y, alpha = 0)
+# Return the coefficients at lambda.min, excluding the intercept.
+  return(as.numeric(coef(Ridge.cv, s = "lambda.min"))[-1])
+}
+ENET.estimator <- function(Data) {
+# Use cv.glmnet() with alpha = 0.5.
+  ENET.cv <- cv.glmnet(Data$x, Data$y, alpha = 0.5)
+# Return the coefficients at lambda.min, excluding the intercept
+  return(as.numeric(coef(ENET.cv, s = "lambda.min"))[-1])
+}
+```
+Testing step
+```{r}
+length(LS.estimator(genData(n = 100, beta = rep(0.4, 5))))
+length(RIDGE.estimator(genData(n = 100, beta = rep(0.4, 5))))
+length(LASSO.estimator(genData(n = 100, beta = rep(0.4, 5))))
+length(ENET.estimator(genData(n = 100, beta = rep(0.4, 5))))
+```
+
+```{r}
+set.seed(1)
+out <- LS.estimator(genData(n = 100, beta = rep(0.4, 1000)))
+length(out)
+sum(is.na(out))
+```
+The out only takes 99 because the number of coefficients cannot be greater than or equal to the number of observations. This is because the intercept also counts as a coefficient. Furthermore, you cannot go beyond 100 total coefficients because least squares would no longer have a unique solution. There would be infinitely many possible combinations of coefficients that could fit the data. 
+
+Monte Carlo Loop
+Exercise 1 (scenerio A)
+```{r}
+# Suggested structure; complete and adapt this code.
+Iterations <- 200
+n <- 100
+beta.A <- rep(0.4, 80)
+rho.A <- 0.9
+
+# Create storage for each method. Each matrix should have:
+# Iterations rows and length(beta) columns.
+Ls_Storage = matrix(NA, Iterations, length(beta.A))
+Ridge_Storage = matrix(NA, Iterations, length(beta.A))
+LASSO_Storage = matrix(NA, Iterations, length(beta.A))
+ENET_Storage = matrix(NA, Iterations, length(beta.A))
+
+set.seed(123)
+
+for (b in 1:Iterations) {
+# Generate correlated data
+  Data <- genData.correlated(n, beta.A, rho.A)
+  
+  # Fit all four methods
+  Ls_Storage[b, ] <- LS.estimator(Data)
+  Ridge_Storage[b, ] <- RIDGE.estimator(Data)
+  LASSO_Storage[b, ] <- LASSO.estimator(Data)
+  ENET_Storage[b, ] <- ENET.estimator(Data)
+}
+
+
+```
+
+```{r}
+# LS Breakdown
+summary(apply(Ls_Storage, 2, var))
+mean(Ls_Storage[, 1])
+
+Ls_Bias <- apply(Ls_Storage, 2, mean) - beta.A
+sum(Ls_Bias^2)
+
+
+# Ridge Breakdown
+summary(apply(Ridge_Storage, 2, var))
+mean(Ridge_Storage[, 1])
+
+Ridge_Bias <- apply(Ridge_Storage, 2, mean) - beta.A
+sum(Ridge_Bias^2)
+
+
+# LASSO Breakdown
+summary(apply(LASSO_Storage, 2, var))
+mean(LASSO_Storage[, 1])
+
+LASSO_Bias <- apply(LASSO_Storage, 2, mean) - beta.A
+sum(LASSO_Bias^2)
+
+
+# Elastic Net Breakdown
+summary(apply(ENET_Storage, 2, var))
+mean(ENET_Storage[, 1])
+
+ENET_Bias <- apply(ENET_Storage, 2, mean) - beta.A
+sum(ENET_Bias^2)
+
+#Final Table
+Final_Table <- data.frame(
+  Method = c("Least Squares", "Ridge", "LASSO", "Elastic Net"),
+  Average_Variance = c(
+    mean(apply(Ls_Storage, 2, var)),
+    mean(apply(Ridge_Storage, 2, var)),
+    mean(apply(LASSO_Storage, 2, var)),
+    mean(apply(ENET_Storage, 2, var))
+  ),
+  Average_Coefficient = c(
+    mean(Ls_Storage[, 1]),
+    mean(Ridge_Storage[, 1]),
+    mean(LASSO_Storage[, 1]),
+    mean(ENET_Storage[, 1])
+  ),
+  Total_Squared_Bias = c(
+    sum(Ls_Bias^2),
+    sum(Ridge_Bias^2),
+    sum(LASSO_Bias^2),
+    sum(ENET_Bias^2)
+  )
+)
+
+Final_Table
+
+ScenarioA_Results <- list(
+  LS = Ls_Storage,
+  Ridge = Ridge_Storage,
+  LASSO = LASSO_Storage,
+  ENET = ENET_Storage,
+  LS_Bias = Ls_Bias,
+  Ridge_Bias = Ridge_Bias,
+  LASSO_Bias = LASSO_Bias,
+  ENET_Bias = ENET_Bias
+)
+```
+Least Squares: Has the highest variance and highest total squared bias. The highly correlated predictors make its coefficient estimates unstable.
+
+Ridge: Has the lowest variance by a substantial margin. It also has the lowest total squared bias in your simulation.
+
+LASSO: Performs much better than least squares in variance, but has higher variance and squared bias than Ridge.
+
+Elastic Net: Performs slightly better than LASSO in both variance and squared bias in this simulation.
+
+
+Exercise 1 (scenario B)
+```{r}
+n <- 100
+beta.B <- c(-2, 2, -1, 1, rep(0, 996))
+
+# Create storage for each method. Each matrix should have:
+
+Ridge_Storage_B = matrix(NA, Iterations, length(beta.B))
+LASSO_Storage_B = matrix(NA, Iterations, length(beta.B))
+ENET_Storage_B = matrix(NA, Iterations, length(beta.B))
+
+set.seed(123)
+
+for (b in 1:Iterations) {
+# Generate correlated data
+  Data <- genData(n, beta.B)
+  
+  # Fit all three methods
+  Ridge_Storage_B[b, ] <- RIDGE.estimator(Data)
+  LASSO_Storage_B[b, ] <- LASSO.estimator(Data)
+  ENET_Storage_B[b, ] <- ENET.estimator(Data)
+}
+```
+
+```{r}
+# Ridge Breakdown
+summary(apply(Ridge_Storage_B, 2, var))
+mean(Ridge_Storage_B[, 1])
+
+Ridge_Bias_B <- apply(Ridge_Storage_B, 2, mean) - beta.B
+sum(Ridge_Bias_B^2)
+
+
+# LASSO Breakdown
+summary(apply(LASSO_Storage_B, 2, var))
+mean(LASSO_Storage_B[, 1])
+
+LASSO_Bias_B <- apply(LASSO_Storage_B, 2, mean) - beta.B
+sum(LASSO_Bias_B^2)
+
+
+# Elastic Net Breakdown
+summary(apply(ENET_Storage_B, 2, var))
+mean(ENET_Storage_B[, 1])
+
+ENET_Bias_B <- apply(ENET_Storage_B, 2, mean) - beta.B
+sum(ENET_Bias_B^2)
+
+#Final Table
+Final_Table <- data.frame(
+  Method = c("Ridge", "LASSO", "Elastic Net"),
+  Average_Variance = c(
+    mean(apply(Ridge_Storage_B, 2, var)),
+    mean(apply(LASSO_Storage_B, 2, var)),
+    mean(apply(ENET_Storage_B, 2, var))
+  ),
+  Average_Coefficient = c(
+    mean(Ridge_Storage_B[, 1]),
+    mean(LASSO_Storage_B[, 1]),
+    mean(ENET_Storage_B[, 1])
+  ),
+  Total_Squared_Bias = c(
+    sum(Ridge_Bias_B^2),
+    sum(LASSO_Bias_B^2),
+    sum(ENET_Bias_B^2)
+  )
+)
+
+Final_Table
+
+ScenarioB_Results <- list(
+  Ridge_B = Ridge_Storage_B,
+  LASSO_B = LASSO_Storage_B,
+  ENET_B = ENET_Storage_B,
+  Ridge_Bias_B = Ridge_Bias_B,
+  LASSO_Bias_B = LASSO_Bias_B,
+  ENET_Bias_B = ENET_Bias_B
+)
+```
+
+Ridge: Has the lowest average variance (0.000368), meaning its coefficient estimates are the most consistent. However, it has a relatively high total squared bias (9.0847).
+
+LASSO: Has slightly higher variance than Ridge (0.000747), but the lowest total squared bias (1.1043). It performs best overall in this simulation.
+
+Elastic Net: Has the highest variance (0.000808) and the highest total squared bias (163.7986), performing the worst of the three methods in this simulation
+
+
+Exercise 3. Summarize and visualize the results
+For each scenario and each method that was successfully fit:
+a. Bias–variance table
+Create a table with one row per method and columns for total squared bias, total variance, and total MSE.
+Calculate the three quantities using the definitions in Section 3 Make sure the reported MSE equals the
+sum of the reported squared bias and variance, up to rounding.
+
+```{r}
+# Scenerio A
+# Least Squares
+LS_total_var_A <- sum(apply(Ls_Storage, 2, var))
+LS_total_bias2_A <- sum(Ls_Bias^2)
+LS_MSE_A <- LS_total_var_A + LS_total_bias2_A
+
+# Ridge
+Ridge_total_var_A <- sum(apply(Ridge_Storage, 2, var))
+Ridge_total_bias2_A <- sum(Ridge_Bias^2)
+Ridge_MSE_A <- Ridge_total_var_A + Ridge_total_bias2_A
+
+# LASSO
+LASSO_total_var_A <- sum(apply(LASSO_Storage, 2, var))
+LASSO_total_bias2_A <- sum(LASSO_Bias^2)
+LASSO_MSE_A <- LASSO_total_var_A + LASSO_total_bias2_A
+
+# Elastic Net
+ENET_total_var_A <- sum(apply(ENET_Storage, 2, var))
+ENET_total_bias2_A <- sum(ENET_Bias^2)
+ENET_MSE_A <- ENET_total_var_A + ENET_total_bias2_A
+
+#Table
+ScenarioA_Table <- data.frame(
+  Method = c("Least Squares", "Ridge", "LASSO", "Elastic Net"),
+  Total_Variance = c(LS_total_var_A, Ridge_total_var_A, LASSO_total_var_A, ENET_total_var_A),
+  Total_Squared_Bias = c(LS_total_bias2_A, Ridge_total_bias2_A, LASSO_total_bias2_A, ENET_total_bias2_A),
+  Total_MSE = c(LS_MSE_A, Ridge_MSE_A, LASSO_MSE_A, ENET_MSE_A)
+)
+
+ScenarioA_Table
+```
+
+
+```{r}
+# Ridge
+Ridge_total_var_B <- sum(apply(Ridge_Storage_B, 2, var))
+Ridge_total_bias2_B <- sum(Ridge_Bias_B^2)
+Ridge_MSE_B <- Ridge_total_var_B + Ridge_total_bias2_B
+
+# LASSO
+LASSO_total_var_B <- sum(apply(LASSO_Storage_B, 2, var))
+LASSO_total_bias2_B <- sum(LASSO_Bias_B^2)
+LASSO_MSE_B <- LASSO_total_var_B + LASSO_total_bias2_B
+
+# Elastic Net
+ENET_total_var_B <- sum(apply(ENET_Storage_B, 2, var))
+ENET_total_bias2_B <- sum(ENET_Bias_B^2)
+ENET_MSE_B <- ENET_total_var_B + ENET_total_bias2_B
+
+#Table
+ScenarioB_Table <- data.frame(
+  Method = c("Ridge", "LASSO", "Elastic Net"),
+  Total_Variance = c(Ridge_total_var_B, LASSO_total_var_B, ENET_total_var_B),
+  Total_Squared_Bias = c(Ridge_total_bias2_B, LASSO_total_bias2_B, ENET_total_bias2_B),
+  Total_MSE = c(Ridge_MSE_B, LASSO_MSE_B, ENET_MSE_B)
+)
+
+ScenarioB_Table
+```
+
+b. Coefficient-estimate plots
+Create boxplots of the estimated coefficients across Monte Carlo iterations. Include horizontal reference
+lines at the true coefficient values.
+• For Scenario A, display all 80 coefficients.
+• For Scenario B, display the first 25 coefficients so that the plot remains readable.
+Use a consistent scale and clear labels where practical, ensure the predictors are shown in order. Facet
+or otherwise distinguish the estimation methods so that their coefficient distributions can be compared.
+Using an entire page for the graphic is acceptable. Include the true coefficient values in the visualization
+as dashed lines. Ensure the graphs are clear and easy to read.
+
+Scenerio A
+```{r}
+# Combine Scenario A results
+A_Data <- bind_rows(
+  as.data.frame(Ls_Storage) %>% mutate(Method = "Least Squares"),
+  as.data.frame(Ridge_Storage) %>% mutate(Method = "Ridge"),
+  as.data.frame(LASSO_Storage) %>% mutate(Method = "LASSO"),
+  as.data.frame(ENET_Storage) %>% mutate(Method = "Elastic Net")
+)
+
+# Put the data into long format
+A_Data <- A_Data %>%
+  pivot_longer(
+    cols = starts_with("V"),
+    names_to = "Predictor",
+    values_to = "Estimate"
+  ) %>%
+  mutate(
+    Predictor = as.integer(sub("V", "", Predictor)),
+    Predictor = factor(Predictor, levels = 1:80)
+  )
+
+ggplot(A_Data, aes(x = Predictor, y = Estimate)) +
+  geom_boxplot(fill = "gray80", color = "gray25", outlier.shape = NA) +
+  geom_hline(yintercept = 0.4, color = "red", linetype = "dashed") +
+  facet_wrap(~Method, ncol = 2) +
+  labs(
+    title = "Scenario A: Coefficient Estimates",
+    x = "Predictor",
+    y = "Estimated Coefficient"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    strip.background = element_rect(fill = "gray90"),
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(size = 8)
+  )
+```
+
+
+Scenerio B
+```{r}
+# Combine Scenario B results
+B_Data <- bind_rows(
+  as.data.frame(Ridge_Storage_B) %>% mutate(Method = "Ridge"),
+  as.data.frame(LASSO_Storage_B) %>% mutate(Method = "LASSO"),
+  as.data.frame(ENET_Storage_B) %>% mutate(Method = "Elastic Net")
+)
+
+# Put the data into long format and keep the first 25 predictors
+B_Data <- B_Data %>%
+  pivot_longer(
+    cols = starts_with("V"),
+    names_to = "Predictor",
+    values_to = "Estimate"
+  ) %>%
+  mutate(
+    Predictor = as.integer(sub("V", "", Predictor))
+  ) %>%
+  filter(Predictor <= 25) %>%
+  mutate(
+    Predictor = factor(Predictor, levels = 1:25)
+  )
+
+ggplot(B_Data, aes(x = factor(Predictor), y = Estimate)) +
+  geom_boxplot(fill = "gray80", color = "gray25", outlier.shape = NA) +
+  geom_point(
+    data = data.frame(
+      Predictor = factor(1:25),
+      Truth = beta.B[1:25]
+    ),
+    aes(x = Predictor, y = Truth),
+    color = "red",
+    size = 2,
+    inherit.aes = FALSE
+  ) +
+  facet_wrap(~Method, ncol = 1) +
+  labs(
+    title = "Scenario B: Coefficient Estimates",
+    x = "Predictor",
+    y = "Estimated Coefficient"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    strip.background = element_rect(fill = "gray90"),
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(size = 9)
+  )
+```
+
+
+Exercise 4. Interpretation and Discussion
+Answer the following questions in a short written discussion. Refer to your tables and plots.
+a. For each scenario, which method has the smallest total MSE? Is the same method preferred in both
+scenarios?
+
+The smallest MSE for A and B do differentiate from one another
+as the smallest MSE for A is Ridge and the smallest for B is LASSO. For B Lasso sets the coefficients of the noise predictors to zero while keeping the four important predictors relatively large. The reduction in bias is greater than the increase in variance, giving LASSO the better overall MSE. For A the predictors are highly correlated, Least Squares produces unstable estimates with much higher variance. LASSO and Elastic Net improve on Least Squares, but Ridge performs best overall by keeping coefficient estimates more stable while maintaining low bias.
+
+b. Which methods show evidence of introducing bias? How is that bias reflected in the coefficient plots?
+Ridge show bias in every table we made as it was furthest from -2 in the average coefficient, then it had the highest total bias in those tables. When it comes to the coefficient plots it definitely shows there as each model should have some bias incorporated into it and the ridge has little to none.
+
+c. How do the methods compare in terms of variance? In which scenario does reducing variance appear
+especially valuable?
+
+Least squares by far has the highest variance while Ridge has the least and then Lasso and Enet are kinda in between. Reducing variance is probably more important in Scenario A, where the predictors are highly correlated. The correlation makes Least squares estimates unstable, that's why shrinkage methods help produce more consistent coefficient estimates.
+
+d. Compare Ridge and LASSO. How do their coefficient estimates differ, particularly when predictors
+are highly correlated or when the true model is sparse?
+
+So for Scenario A (high correlation) Ridge is clearly the strongest with the lowest variance and lowest squared bias and is on par with everyone else for lowest squared bias. Shrinking all the coefficients helps stabilize the estimates when predictors have high correlation. For Scenario B(Sparse model) Ridge seems to struggle in some places, as it still does have the lowest variance but its bias is massively larger than Lasso. That has to do with the fact that ridge shrinks all 1000 coefficients, including the 4 true signals. Lasso does have slightly higher variance but lower bias because it eliminates the 996 noise predictors while preserving more of the signal. In short Ridge works better when multiple predictors contribute to the model and are highly correlated. Lasso works when only a small number of predictors actually matter.
+
+e. Explain the observed bias–variance tradeoff. Does a method with more bias necessarily have a larger
+MSE? Use your results to support your answer.
+
+The results show a clear bias–variance tradeoff. In Scenario B, Ridge has the lowest variance but much higher squared bias (9.08), resulting in a higher MSE of approximately 9.4. LASSO has slightly higher variance but much lower squared bias, giving it a lower MSE closer to 2. This shows that reducing variance does not always lead to a better overall model. A method can have more bias and still have a lower MSE if its variance is sufficiently small, and vice versa. In my results, LASSO achieves the best balance in Scenario B, while Ridge performs best in Scenario A.
+
+f. Based on these simulations, explain why penalization can be useful when the number of predictors
+is large relative to the sample size.
+
+Penalization is useful when the number of predictors is large compared to the sample size because it helps prevent unstable estimates and reduces over fitting. In scenario B there was 1000 predictors but only 100 observations, making least squares impossible to produce. Ridge and Lasso were still able to fit the model by shrinking coefficients. Lasso was especially useful because it eliminated the 996 irrelevant predictors while keeping the four important ones. This Resulted in much lower bias and MSE than Ridge. Overall, penalization makes it possible to builf more stable and useful models when there are more predictors than observations.
+
+

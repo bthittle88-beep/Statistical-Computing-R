@@ -1,0 +1,235 @@
+---
+title: "Data Cleaning"
+output: html_document
+date: "2026-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(tidyverse)
+library(tinytex)
+
+# Load the datasets
+train <- read_csv("../Data/train.csv")
+test <- read_csv("../Data/test.csv")
+parks <- read_csv("../Data/park_dimensions.csv")
+```
+
+Data cleaning
+
+
+```{r}
+#Investigate missing values
+
+# Identify combinations of missing launch measurements
+train %>%
+  summarise(
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Missing_Both = sum(
+      is.na(launch_speed) & is.na(launch_angle)
+    ),
+    Missing_Speed_Only = sum(
+      is.na(launch_speed) & !is.na(launch_angle)
+    ),
+    Missing_Angle_Only = sum(
+      !is.na(launch_speed) & is.na(launch_angle)
+    )
+  )
+
+# Check home run outcomes when measurements are missing
+train %>%
+  filter(
+    is.na(launch_speed) | is.na(launch_angle)
+  ) %>%
+  count(is_home_run)
+```
+what this is doing for us 
+How many observations are missing both measurements?
+How many are missing just one?
+Are any home runs missing launch speed or launch angle?
+
+Findings from this
+We have 1,130 observations labeled as home runs despite missing at least one launch measurement.
+
+Investigate Home runs
+```{r}
+
+# Look at home runs with missing launch measurements
+missing_hr <- train %>%
+  filter(
+    is_home_run == 1,
+    is.na(launch_speed) | is.na(launch_angle)
+  )
+
+# Check missing measurement combinations
+missing_hr %>%
+  summarise(
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Missing_Both = sum(
+      is.na(launch_speed) & is.na(launch_angle)
+    )
+  )
+
+# Check batted ball types
+missing_hr %>%
+  count(bb_type, sort = TRUE)
+
+# Look at the actual observations
+missing_hr %>%
+  select(
+    bip_id,
+    bb_type,
+    bearing,
+    pitch_name,
+    park,
+    launch_speed,
+    launch_angle,
+    is_home_run
+  ) %>%
+  head(15)
+
+```
+
+Investigate missing value patterns
+```{r}
+
+# Compare missing measurements by batted ball type
+train %>%
+  mutate(
+    Missing_Speed = is.na(launch_speed),
+    Missing_Angle = is.na(launch_angle)
+  ) %>%
+  group_by(bb_type) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(Missing_Speed),
+    Missing_Angle = sum(Missing_Angle),
+    .groups = "drop"
+  )
+
+# Compare missing measurements by ballpark
+train %>%
+  group_by(park) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(Missing_Speed))
+
+# Investigate the six missing batted ball types
+train %>%
+  filter(is.na(bb_type)) %>%
+  select(
+    bip_id, game_date, park,
+    launch_speed, launch_angle, is_home_run
+  )
+
+```
+
+```{r}
+train %>%
+  group_by(park) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Percent_Missing_Speed = round(Missing_Speed / Total * 100, 2),
+    Percent_Missing_Angle = round(Missing_Angle / Total * 100, 2),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(Percent_Missing_Speed))
+```
+***Missing values in launch speed and launch angle were examined across all 30 ballparks. The percentage of missing launch-speed measurements ranged from approximately 22% to 28%, while missing launch-angle measurements ranged from approximately 23% to 29%. These percentages were relatively consistent across ballparks, suggesting that missing measurements were not isolated to a particular stadium. Because the reason for these missing values is unknown, they were not replaced with assumed measurements.
+
+
+```{r}
+# Check for missing home-run outcomes
+sum(is.na(train$is_home_run))
+
+# Check for duplicate rows
+sum(duplicated(train))
+
+# Check home-run outcome distribution
+train %>%
+  count(is_home_run) %>%
+  mutate(Percentage = round(n / sum(n) * 100, 2))
+```
+***The training dataset was examined for missing outcome values and duplicate observations. No missing values were found in the home-run outcome variable, and no exact duplicate rows were identified. The outcome distribution contained 43,797 non-home runs (94.71%) and 2,447 home runs (5.29%). This indicates a substantial class imbalance that will need to be considered during model development and evaluation. Missing launch-speed and launch-angle measurements were also examined across all 30 ballparks, with missing percentages remaining relatively consistent across locations.
+
+
+```{r}
+# Missing both launch measurements
+missing_both <- train %>%
+  filter(is.na(launch_speed) & is.na(launch_angle)) %>%
+  nrow()
+
+# Missing launch speed only
+missing_speed_only <- train %>%
+  filter(is.na(launch_speed) & !is.na(launch_angle)) %>%
+  nrow()
+
+# Missing launch angle only
+missing_angle_only <- train %>%
+  filter(!is.na(launch_speed) & is.na(launch_angle)) %>%
+  nrow()
+
+# Display results
+missing_both
+missing_speed_only
+missing_angle_only
+```
+***An additional examination of missing launch measurements revealed that 3,212 observations were missing both launch speed and launch angle. Another 8,593 observations were missing launch speed only, while 8,573 were missing launch angle only. In total, 20,378 observations (approximately 44.07%) contained at least one missing launch measurement. Because removing all observations with missing launch measurements would result in a substantial reduction in the dataset, additional consideration will be given to how these missing values should be handled during model development.
+
+Is missing launch data associated with homeruns
+```{r}
+# Compare home-run outcomes for observations
+# with and without launch measurements
+
+train %>%
+  mutate(
+    Missing_Launch_Data = ifelse(
+      is.na(launch_speed) | is.na(launch_angle),
+      "Missing",
+      "Complete"
+    )
+  ) %>%
+  group_by(Missing_Launch_Data) %>%
+  summarise(
+    Total = n(),
+    Home_Runs = sum(is_home_run),
+    Home_Run_Percentage = round(mean(is_home_run) * 100, 2)
+  )
+```
+
+The relationship between missing launch measurements and home-run outcomes was also examined. Observations with complete launch measurements had a home-run rate of 5.09%, compared to 5.55% among observations with at least one missing launch measurement. The difference of 0.46 percentage points was relatively small. Although this suggests that missing measurements do not correspond to a substantially different home-run rate, it does not establish that the missing data is missing completely at random. Therefore, missing-value handling will be considered carefully during model development.
+
+Check whether home runs themselves are disproportionately missing launch measurements.
+```{r}
+train %>%
+  group_by(is_home_run) %>%
+  summarise(
+    Total = n(),
+    Missing_Speed = sum(is.na(launch_speed)),
+    Missing_Angle = sum(is.na(launch_angle)),
+    Percent_Missing_Speed =
+      round(mean(is.na(launch_speed)) * 100, 2),
+    Percent_Missing_Angle =
+      round(mean(is.na(launch_angle)) * 100, 2)
+  )
+```
+Key findings
+- Missing launch speed is slightly higher for home runs (27.30% vs. 25.43%).
+- Missing launch angle is almost identical (25.66% vs. 25.47%).
+- Neither measurement shows a dramatic difference between the two outcomes.
+
+**Missing launch measurements were further investigated by comparing their frequency across home-run and non-home-run observations. Among non-home runs, 25.43% of launch-speed measurements and 25.47% of launch-angle measurements were missing. Among home runs, 27.30% of launch-speed measurements and 25.66% of launch-angle measurements were missing. These percentages were relatively similar across both outcome categories. Although this suggests that missing measurements are not heavily concentrated in either outcome, the underlying reason for the missing values remains unknown. Therefore, missing-data handling will be evaluated during model development rather than assuming that the missing values are random.

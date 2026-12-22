@@ -1,0 +1,416 @@
+---
+title: "Assignment 9"
+author: "Beau Hittle"
+date: "2026-11-01"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(ISLR)
+library(tidyverse)
+library(glmnet)
+library(MASS)
+```
+
+Exercise 1
+Construct a function that will calculate the Variance Inflation Factors of all predictors. You may choose
+how the data is read in, but I recommend that the function take a matrix or data.frame of which each
+predictor is a unique column. The VIF function should return the VIF score for each predictor, sorted by
+VIF (largest at top), organized in a table for easy decision making. Recall that VIF is calculated as:
+VIF = 1
+1 - R2
+
+where R2
+J is the Coefficient of Determination for regression of predictor X J against all other predictors
+```{r}
+VIF <- function(data) {
+
+  vif_values <- numeric(ncol(data))
+
+  for (j in 1:ncol(data)) {
+
+    model <- lm(data[, j] ~ ., 
+                data = data.frame(data[, -j, drop = FALSE]))
+
+    r_squared <- summary(model)$r.squared
+
+    vif_values[j] <- 1 / (1 - r_squared)
+  }
+
+  results <- data.frame(
+    Predictor = colnames(data),
+    VIF = vif_values
+  )
+
+  results <- results[order(-results$VIF), ]
+  
+  rownames(results) <- NULL
+
+  return(results)
+}
+```
+
+Exercise 2
+a. Return to the Boston data analyzed in a previous homework. Using your VIF function, calculate the
+VIF for each predictor in the Boston set (all variables but crim). Display a table of the VIF for each
+predictor.
+```{r}
+Boston.new <- Boston %>%
+  mutate(
+    crim01 = ifelse(crim > median(crim), 1, 0),
+    chas = as.factor(chas),
+    rad = as.factor(rad)
+  )
+
+Boston.vif <- Boston.new %>%
+  dplyr::select(-crim, -crim01) %>%
+  mutate(
+    chas = as.numeric(as.character(chas)),
+    rad = as.numeric(as.character(rad))
+  )
+
+VIF(Boston.vif)
+
+VIF(Boston.vif) %>%
+  filter(VIF > 5)
+```
+
+b. Iteratively remove the predictor with the highest VIF until no predictors have a VIF greater than 5.
+Call this predictor set VIF.5. I should see each iteration clearly in your output!
+```{r}
+current <- Boston.vif
+iteration <- 1
+
+while (ncol(current) > 1 && max(VIF(current)$VIF) > 5) {
+  
+  v <- VIF(current)
+
+  cat("Iteration:", iteration, "\n")
+  print(v)
+
+  drop <- v$Predictor[which.max(v$VIF)]
+
+  cat("Removing:", drop, "\n\n")
+
+  current <- current[, !(names(current) %in% drop), drop = FALSE]
+
+  iteration <- iteration + 1
+}
+
+cat("Final VIF table:\n")
+print(VIF(current))
+
+VIF.5 <- current
+```
+
+c. Prepare a predictor set for VIF less than 3 (VIF.3) and 2 (VIF.2). All steps must be shown clearly,
+some discussion is encouraged!
+```{r}
+vif_reduce <- function(X, cutoff) {
+  current <- X
+  
+  while (ncol(current) > 1 && max(VIF(current)$VIF) > cutoff) {
+    v <- VIF(current)
+    iteration <- 1
+
+    print(paste("Iteration:", iteration))
+    print(v)
+
+    drop <- v$Predictor[which.max(v$VIF)]
+
+    print(paste("Removing:", drop))
+
+    current <- current[, !(names(current) %in% drop), drop = FALSE]
+
+    iteration <- iteration + 1
+  }
+
+  print("Final VIF table:")
+  print(VIF(current))
+
+  return(current)
+}
+
+VIF.3 <- vif_reduce(Boston.vif, 3)
+VIF.2 <- vif_reduce(Boston.vif, 2)
+
+
+```
+
+```{r}
+VIF(VIF.5)
+```
+
+```{r}
+VIF(VIF.3)
+```
+
+```{r}
+VIF(VIF.2)
+```
+
+So as VIF cutoff decreases from 5 to and then 2, more and more predictioctos are pulled out of the dataset. This reduce multicolinearity but it also does remove possibely valuable information. A lower cut off creates a more conservative set of predctors, while a higher cutoff allowes more predictors to remain in the model.
+
+d. Run 10-repeats of 10-fold cross-validation on the three different VIF predictor sets AND the model
+you choose in Assignment 6 Exercise 2. Estimate logistic regression models for above/below median crime
+rate. Report the mean test set accuracy/error within a table. How well did your model perform compared
+to your results from Assignment 6 and between VIF sets? Comment on the differences between VIF set models
+```{r}
+
+formula.5 <- reformulate(names(VIF.5), response = "crim01")
+formula.3 <- reformulate(names(VIF.3), response = "crim01")
+formula.2 <- reformulate(names(VIF.2), response = "crim01")
+
+models <- list(
+  VIF5 = formula.5,
+  VIF3 = formula.3,
+  VIF2 = formula.2
+)
+
+set.seed(10)
+
+Labels <- vector("list", 10)
+
+for (i in 1:10) {
+  Labels[[i]] <- sample(rep_len(1:10, nrow(Boston.new)))
+}
+
+results <- list(
+  VIF5 = matrix(NA, 10, 10),
+  VIF3 = matrix(NA, 10, 10),
+  VIF2 = matrix(NA, 10, 10)
+)
+
+for (m in names(models)) {
+
+  for (i in 1:10) {
+
+    for (j in 1:10) {
+
+      train <- Boston.new[Labels[[i]] != j, ]
+      test <- Boston.new[Labels[[i]] == j, ]
+
+      model <- suppressWarnings(
+      glm(models[[m]], data = train, family = "binomial")
+      )
+      
+      
+      
+      probabilities <- predict(
+        model,
+        newdata = test,
+        type = "response"
+      )
+
+      predicted <- ifelse(probabilities >= 0.5, 1, 0)
+
+      results[[m]][i, j] <- mean(predicted == test$crim01)
+    }
+  }
+}
+
+accuracy <- sapply(results, mean)
+
+sd.results <- sapply(results, function(x) {
+  sd(rowMeans(x))
+})
+
+CV.results <- data.frame(
+  Model = names(models),
+  Accuracy = as.numeric(accuracy),
+  Error = as.numeric(1 - accuracy),
+  SD = as.numeric(sd.results)
+)
+
+CV.results
+```
+The cross-validation results show how the different predictor sets performed when predicting whether a Boston neighborhood had an above or below median crime rate. The A6 model had an accuracy of 0.883 while VIF.5, VIF.3, and VIF.2 had accuracies of 0.901, 0.831,and 0.832 respectively.The differences in accuracy suggest that removing predictors with high VIF values did  affect model performance. Although reducing multicollinearity makes the predictors less correlated, removing variables can also eliminate useful information. Overall, the VIF5 model performed best based on its test accuracy and had an error rate of 0.099.
+
+Exercise 3
+Review the glmnet vignette found at https://glmnet.stanford.edu/articles/glmnet.html. This was recently
+updated with the current form of the glmnet package and is full of useful information! Review through
+Guassian linear regression at a minimum, most should review through Logistic Regression. Reviewing
+the glmnet vignette is required to help you run the analysis below
+
+So Some things that I noticed in this and that we learned in class are the three methods Which are Ridge, Lasso, and Elastic Net, Ridge shrinks coefficients toward zero but generally keeps all predictors. Lasso can shrink coefficients completely to zero, removing predictors. Elastic Net is a hybrid where it combines both Ridge and Lasso. Next Is Lambda which is the variable that controls how strong the penalty is.Then that is perfected by cv.glmnet which uses cross validation to find the best lambda. For logistic regression, family = "binomial" is used when predicting a binary outcome. Overall, glmnet helps create simpler models that can improve prediction accuacy on new data.
+
+Exercise 4
+We will predict the number of applications received using all other variables in the College data set. We
+will not be running our usual cross-validation routines. The goal of this assignment is to
+get you to see the behaviors of L1- and L2-penalization. The output errors (RMSE) are not
+informative.
+```{r}
+data(College)
+
+College <- College %>%
+  dplyr::select(-Accept, -Enroll, -Top10perc, -Top25perc)
+```
+
+a. Load the data and give a brief evaluation of the predictors (we should never blindly apply models
+without an understanding of the data). Remove Accept, Enroll, Top10perc, and Top25perc from the
+data frame.
+```{r}
+dim(College)
+str(College)
+summary(College)
+
+College %>%
+  dplyr::select(where(is.numeric)) %>%
+  cor() %>%
+  round(2)
+```
+The College dataset contains information about 777 colleges. The response variable is Apps, which represents the number of applications received. The predictors include private/public status, student-to-faculty ratio, graduation rate, tuition, room and board costs, and other college characteristics. Some predictors are categorical, while others are numerical. There may be correlations between predictors, which could cause multicollinearity. The variables Accept, Enroll, Top10perc, and Top25perc were removed.
+
+b. Produce a two-thirds/one-third split of the College data for training and testing.
+```{r}
+set.seed(123)
+
+train_rows <- sample(1:nrow(College), 
+                     size = floor(0.666 * nrow(College)))
+
+train <- College[train_rows, ]
+test <- College[-train_rows, ]
+
+dim(train)
+dim(test)
+```
+
+c. Estimate a backward hybrid stewpise linear model using the training set. Report the test set root MSE
+(RMSE).
+```{r}
+full_model <- lm(Apps ~ ., data = train)
+
+step_model <- step(full_model, direction = "backward")
+
+pred_step <- predict(step_model, newdata = test)
+
+RMSE_step <- sqrt(mean((test$Apps - pred_step)^2))
+
+RMSE_step
+```
+
+d. The glmnet functions will require you to produce design matrices. Produce the design matrix for the
+training and test set. You may use model.matrix() from base R, or the built in make X() function from
+the glmnet package. It does not use the y ~ x form we commonly use.
+```{r}
+x_train <- model.matrix(Apps ~ ., data = train)[, -1]
+
+x_test <- model.matrix(Apps ~ ., data = test)[, -1]
+
+y_train <- train$Apps
+y_test <- test$Apps
+```
+
+e. Estimate a regularized model using ridge regression. Use the design matrix you produce in d. and let y
+be the response vector Apps. Validate the penalty coefficient, lambda, using cv.glmnet(). Plot the cv.glmnet
+object to visualize the cross-validation result.
+Report the lambda and test set RMSE for the one-third left out set using the penalty coefficient lambda taken from
+lambda.min. Export the coefficients for the model at lambda.min.
+```{r}
+set.seed(123)
+
+#Use ridge regression(L2 Penalty)
+ridge_cv <- cv.glmnet(x_train, y_train, 
+                      alpha = 0)
+
+plot(ridge_cv)
+
+#get optimal lambda
+ridge_cv$lambda.min
+
+#make Prediction
+ridge_pred <- predict(ridge_cv, 
+                      s = "lambda.min", 
+                      newx = x_test)
+
+ridge_RMSE <- sqrt(mean((y_test - ridge_pred)^2))
+
+ridge_RMSE
+
+#Export coefficients
+ridge_coef <- coef(ridge_cv, s = "lambda.min")
+
+ridge_coef
+```
+
+f. Repeat e. using LASSO regression.
+```{r}
+set.seed(123)
+# Use LASSO (L1 Penalty)
+lasso_cv <- cv.glmnet(x_train, y_train, 
+                      alpha = 1)
+
+plot(lasso_cv)
+
+#get optimal lambda
+lasso_cv$lambda.min
+
+#make Prediction
+lasso_pred <- predict(lasso_cv, 
+                      s = "lambda.min", 
+                      newx = x_test)
+
+lasso_RMSE <- sqrt(mean((y_test - lasso_pred)^2))
+
+lasso_RMSE
+
+#Export coefficients
+lasso_coef <- coef(lasso_cv, s = "lambda.min")
+
+lasso_coef
+```
+
+g. Repeat e. using the Elastic-Net. Set alpha = 0.5.
+```{r}
+set.seed(123)
+
+#Use Elastic Net
+elastic_cv <- cv.glmnet(x_train, y_train, 
+                        alpha = 0.5)
+
+plot(elastic_cv)
+
+#get optimal lambda
+elastic_cv$lambda.min
+
+#make prediction
+elastic_pred <- predict(elastic_cv, 
+                        s = "lambda.min", 
+                        newx = x_test)
+
+elastic_RMSE <- sqrt(mean((y_test - elastic_pred)^2))
+
+elastic_RMSE
+
+#Export coefficients
+elastic_coef <- coef(elastic_cv, s = "lambda.min")
+
+elastic_coef
+```
+
+h. Make a table comparing the coefficients from each model type. What are some differences between the
+estimated models? Explain what you see from the model output using what we have learned about L1-
+and L2-penalization.
+```{r}
+coef_table <- data.frame(  
+  Variable = rownames(as.matrix(ridge_coef)),
+  Stepwise = coef(step_model)[rownames(as.matrix(ridge_coef))],
+  Ridge = as.numeric(ridge_coef),
+  LASSO = as.numeric(lasso_coef),
+  ElasticNet = as.numeric(elastic_coef)
+)
+
+coef_table
+```
+
+The Ridge model shrinks the coefficients toward zero but keeps all predictors in the model. The LASSO model shrinks coefficients and can set some coefficients completely to zero, such as PhD and S.F.Ratio. The Elastic-Net model combines Ridge and LASSO, and in this case also sets PhD, and S.F.Ratio to zero. The stepwise model only includes predictors selected through the backward selection process, which is why some variables are missing.
+
+i. Discuss what happens to the regularized models when we let lambda = 0 and what changes when we increase
+the size of the penalty coefficient lambda. What is the limiting behavior as lambda → infinity?
+Note: this is just a single split, so do not give the RMSE values too much credit. We would want to repeat
+this many times to get a better estimate. Focus more on the models being output
+
+When lambda is equal to zero there is no penalty applied to the regression coefficients, so the regularized models behave like ordinary least squares regression. As lambda increases, the penalty becomes stronger and the coefficients get pushed close to zero. Ridge keeps all predictors in  the model, while LASSO can push coefficients to exactly zero as seen in part h. The Elastic net is a hybrid of these two behaviors. As lambda approaches infinity, all slope coefficients approach zero, leaving only the intercept in the model
